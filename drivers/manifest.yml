@@ -33,7 +33,9 @@ hardware_groups:
       - linux-firmware
     packages:
       - iwd
+      - iwd-openrc
       - bluez
+      - bluez-openrc
 
   graphics_display:
     modules:
@@ -42,6 +44,7 @@ hardware_groups:
       - mesa-dri-gallium
       - xf86-video-intel
       - xf86-video-modesetting
+      - xf86-video-vesa
     runtime:
       backlight_control: true
       drm_backend: modesetting
@@ -54,6 +57,7 @@ hardware_groups:
     packages:
       - alsa-utils
       - pipewire
+      - pipewire-pulse
       - pipewire-alsa
       - wireplumber
 
@@ -68,11 +72,12 @@ hardware_groups:
       - usbutils
 
 desktop:
-  name: Openbox + custom GTK3 shell
+  name: Xyvora desktop (Openbox + custom GTK3 shell)
   shell:
-    desktop_icons: pcmanfm
+    desktop_icons: ui/shell/c720-desktop-shell
     taskbar: ui/shell/c720-desktop-shell
     start_menu: ui/shell/c720-desktop-shell
+    app_drawer_brand: X
     window_manager: openbox
     clock: ui/shell/c720-desktop-shell
     power_menu: ui/shell/c720-desktop-shell
@@ -87,6 +92,7 @@ desktop:
     - xdotool
     - xorg-server
     - xinit
+    - xsetroot
     - xf86-input-libinput
     - xf86-input-synaptics
     - pcmanfm
@@ -95,23 +101,30 @@ desktop:
     - gvfs-smb
     - udisks2
     - lxterminal
-    - mousepad
     - badwolf
     - arandr
     - brightnessctl
     - pavucontrol
     - networkmanager
+    - networkmanager-cli
+    - networkmanager-wifi
+    - networkmanager-openrc
     - network-manager-applet
     - bluez
     - blueman
     - dbus
+    - dbus-openrc
     - polkit
+    - polkit-gnome
+    - adwaita-icon-theme
+    - font-dejavu
     - fuse3
     - flatpak
     - xdg-desktop-portal-gtk
     - py3-gobject3
     - gtk+3.0
     - zram-init
+    - zram-init-openrc
 
 compatibility:
   packages:
@@ -129,7 +142,11 @@ flatpak:
       app_id: org.vinegarhq.Sober
 
 boot:
-  output: hybrid-c720.iso
+  output: output/c720-os.iso
+  packages:
+    - agetty
+  autologin: agetty on tty1
+  startup: boot directly to the Xyvora desktop; no installer or setup wizard
   firmware_modes:
     - bios
     - uefi

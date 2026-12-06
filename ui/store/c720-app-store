@@ -1,162 +1,316 @@
 #!/usr/bin/env python3
 
 import subprocess
+import threading
 
 import gi
+
 gi.require_version("Gtk", "3.0")
-from gi.repository import Gtk
+from gi.repository import GLib, Gtk
 
 
+FLATHUB_URL = "https://dl.flathub.org/repo/flathub.flatpakrepo"
 FEATURED = (
     ("RustDesk", "com.rustdesk.RustDesk", "Remote desktop"),
     ("Sober / Roblox", "org.vinegarhq.Sober", "Roblox through Sober"),
 )
 
 
-def flatpak(*args):
-    return subprocess.run(["flatpak", *args], text=True,
-                          stdout=subprocess.PIPE,
-                          stderr=subprocess.PIPE)
+def flatpak(*args, timeout=900):
+    command = ["flatpak", "--user", *args]
+    try:
+        return subprocess.run(
+            command,
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=timeout,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as error:
+        return subprocess.CompletedProcess(command, 1, "", str(error))
 
 
 class AppStore(Gtk.Window):
     def __init__(self):
-        super().__init__(title="C720 App Store")
-        self.set_default_size(760, 520)
+        super().__init__(title="Xyvora App Store")
+        self.set_default_size(780, 560)
+        self.set_border_width(12)
+        self.busy = False
+        self.remote_ready = False
+        self.installed_ids = set()
+        self.install_buttons = []
+        self.launch_buttons = []
+
         root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        root.set_border_width(12)
         self.add(root)
+
+        heading = Gtk.Label(label="<b>Xyvora App Store</b>", use_markup=True)
+        heading.set_xalign(0)
+        root.pack_start(heading, False, False, 0)
 
         search_row = Gtk.Box(spacing=8)
         self.query = Gtk.Entry()
+        self.query.set_hexpand(True)
         self.query.set_placeholder_text("Search Flathub")
-        search = Gtk.Button(label="Search")
-        search.connect("clicked", self.search)
+        self.query.connect("activate", self.search)
+        self.search_button = Gtk.Button(label="Search")
+        self.search_button.connect("clicked", self.search)
         search_row.pack_start(self.query, True, True, 0)
-        search_row.pack_end(search, False, False, 0)
+        search_row.pack_end(self.search_button, False, False, 0)
         root.pack_start(search_row, False, False, 0)
 
-        self.status = Gtk.Label(label="")
-        self.status.set_xalign(0)
+        self.status = Gtk.Label(label="Preparing the user app store…", xalign=0)
+        self.status.set_line_wrap(True)
         root.pack_start(self.status, False, False, 0)
 
         notebook = Gtk.Notebook()
         root.pack_start(notebook, True, True, 0)
 
-        featured = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        featured.set_margin_top(10)
+        featured_page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        featured_page.set_margin_top(12)
         for name, app_id, description in FEATURED:
-            featured.pack_start(self.card(name, app_id, description),
-                                False, False, 0)
-        notebook.append_page(featured, Gtk.Label(label="Featured"))
+            featured_page.pack_start(
+                self.app_card(name, app_id, description), False, False, 0
+            )
+        notebook.append_page(featured_page, Gtk.Label(label="Featured"))
 
-        self.results = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
-        scroller = Gtk.ScrolledWindow()
-        scroller.add(self.results)
-        notebook.append_page(scroller, Gtk.Label(label="Search"))
+        self.results = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        results_scroll = Gtk.ScrolledWindow()
+        results_scroll.set_policy(Gtk.PolicyType.AUTOMATIC,
+                                  Gtk.PolicyType.AUTOMATIC)
+        results_scroll.add(self.results)
+        notebook.append_page(results_scroll, Gtk.Label(label="Search"))
 
-        self.installed = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
-        scroller = Gtk.ScrolledWindow()
-        scroller.add(self.installed)
-        notebook.append_page(scroller, Gtk.Label(label="Installed"))
+        self.installed = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        installed_scroll = Gtk.ScrolledWindow()
+        installed_scroll.set_policy(Gtk.PolicyType.AUTOMATIC,
+                                    Gtk.PolicyType.AUTOMATIC)
+        installed_scroll.add(self.installed)
+        notebook.append_page(installed_scroll, Gtk.Label(label="Installed"))
 
-        refresh = Gtk.Button(label="Refresh")
-        refresh.connect("clicked", lambda *_: self.refresh_installed())
-        root.pack_end(refresh, False, False, 0)
-        self.refresh_installed()
+        footer = Gtk.Box(spacing=8)
+        self.remote_button = Gtk.Button(label="Set up / retry Flathub")
+        self.remote_button.connect("clicked", lambda *_: self.configure_flathub())
+        footer.pack_start(self.remote_button, False, False, 0)
+        self.refresh_button = Gtk.Button(label="Refresh installed")
+        self.refresh_button.connect("clicked", lambda *_: self.refresh_installed())
+        footer.pack_end(self.refresh_button, False, False, 0)
+        root.pack_end(footer, False, False, 0)
+
         self.connect("destroy", Gtk.main_quit)
+        self.show_all()
+        self.configure_flathub()
 
-    def card(self, name, app_id, description):
-        row = Gtk.Box(spacing=10)
-        text = Gtk.Label(label="<b>{}</b>\n{}\n<small>{}</small>".format(
-            name, description, app_id
-        ))
-        text.set_use_markup(True)
-        text.set_xalign(0)
-        text.set_hexpand(True)
-        row.pack_start(text, True, True, 0)
+    def app_card(self, name, app_id, description):
+        row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        text_column = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
+        title = Gtk.Label(label=name, xalign=0)
+        title.set_markup("<b>{}</b>".format(GLib.markup_escape_text(name)))
+        detail = Gtk.Label(label="{}\n{}".format(description, app_id), xalign=0)
+        detail.set_line_wrap(True)
+        detail.set_selectable(True)
+        text_column.pack_start(title, False, False, 0)
+        text_column.pack_start(detail, False, False, 0)
+        text_column.set_hexpand(True)
+        row.pack_start(text_column, True, True, 0)
+
         install = Gtk.Button(label="Install")
         install.connect("clicked", lambda *_: self.install(app_id))
-        launch = Gtk.Button(label="Launch")
-        launch.connect("clicked", lambda *_: subprocess.Popen(
-            ["flatpak", "run", app_id]
-        ))
         row.pack_start(install, False, False, 0)
+        launch = Gtk.Button(label="Launch")
+        launch.connect("clicked", lambda *_: self.launch(app_id))
         row.pack_start(launch, False, False, 0)
+        self.install_buttons.append(install)
+        self.launch_buttons.append((app_id, launch))
+        self.update_action_buttons()
         return row
 
+    def set_busy(self, busy):
+        self.busy = busy
+        self.search_button.set_sensitive(not busy)
+        self.refresh_button.set_sensitive(not busy)
+        self.remote_button.set_sensitive(not busy)
+        self.update_action_buttons()
+
+    def update_action_buttons(self):
+        for button in self.install_buttons:
+            button.set_sensitive(not self.busy and self.remote_ready)
+        for app_id, button in self.launch_buttons:
+            button.set_sensitive(app_id in self.installed_ids and not self.busy)
+
+    def run_async(self, message, callback, *args, timeout=900):
+        if self.busy:
+            self.status.set_text("Please wait for the current operation to finish.")
+            return
+        self.status.set_text(message)
+        self.set_busy(True)
+
+        def worker():
+            result = flatpak(*args, timeout=timeout)
+            GLib.idle_add(self.finish_async, callback, result)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def finish_async(self, callback, result):
+        self.set_busy(False)
+        callback(result)
+        return False
+
+    def configure_flathub(self):
+        self.remote_ready = False
+        self.update_action_buttons()
+        self.run_async(
+            "Setting up Flathub for this user…",
+            self.on_remote_ready,
+            "remote-add", "--if-not-exists", "flathub", FLATHUB_URL,
+            timeout=60,
+        )
+
+    def on_remote_ready(self, result):
+        if result.returncode == 0:
+            self.remote_ready = True
+            self.status.set_text("Flathub is ready for this user.")
+            self.update_action_buttons()
+            self.refresh_installed()
+            return
+        self.remote_ready = False
+        self.status.set_text(
+            "Flathub is unavailable. Connect to the internet, then retry. {}"
+            .format((result.stderr or result.stdout).strip())
+        )
+        self.update_action_buttons()
+
     def search(self, *_):
-        for child in self.results.get_children():
-            self.results.remove(child)
         query = self.query.get_text().strip()
         if not query:
-            self.status.set_text("Enter an app name.")
+            self.status.set_text("Enter an app name to search Flathub.")
             return
-        result = flatpak("search", "--columns=application,name,description", query)
-        if result.returncode:
-            self.status.set_text(result.stderr.strip() or "Search failed.")
+        if not self.remote_ready:
+            self.status.set_text("Flathub is not ready. Connect and retry setup.")
             return
+        self.run_async(
+            "Searching Flathub…", self.show_search_results,
+            "search", "--columns=application,name,description", query,
+            timeout=120,
+        )
+
+    def show_search_results(self, result):
+        for child in self.results.get_children():
+            self.results.remove(child)
+        if result.returncode != 0:
+            self.status.set_text(
+                (result.stderr or result.stdout).strip() or "Flathub search failed."
+            )
+            return
+
         lines = [line for line in result.stdout.splitlines() if line.strip()]
-        for line in lines[:30]:
+        count = 0
+        for line in lines[:50]:
             fields = [value.strip() for value in line.split("\t")]
-            if fields:
-                app_id = fields[0]
-                name = fields[1] if len(fields) > 1 else app_id
-                description = fields[2] if len(fields) > 2 else ""
-                self.results.pack_start(
-                    self.card(name, app_id, description), False, False, 0
-                )
+            app_id = fields[0] if fields else ""
+            name = fields[1] if len(fields) > 1 else app_id
+            description = fields[2] if len(fields) > 2 else ""
+            if not app_id:
+                continue
+            self.results.pack_start(
+                self.app_card(name or app_id, app_id, description),
+                False, False, 0,
+            )
+            count += 1
         self.results.show_all()
-        self.status.set_text("{} result(s)".format(len(lines)))
+        self.update_action_buttons()
+        self.status.set_text("{} app(s) found.".format(count))
 
     def refresh_installed(self):
+        self.run_async(
+            "Checking installed apps…", self.show_installed,
+            "list", "--app", "--columns=application", timeout=60,
+        )
+
+    def show_installed(self, result):
         for child in self.installed.get_children():
             self.installed.remove(child)
-        result = flatpak("list", "--app", "--columns=application")
-        ids = sorted(line.strip() for line in result.stdout.splitlines()
-                     if line.strip())
-        if not ids:
+        if result.returncode != 0:
+            self.installed_ids = set()
+            message = (result.stderr or result.stdout).strip()
             self.installed.pack_start(
-                Gtk.Label(label="No Flatpak apps installed"), False, False, 0
+                Gtk.Label(label=message or "Could not read the installed app list."),
+                False, False, 0,
             )
-        for app_id in ids:
-            row = Gtk.Box(spacing=8)
-            label = Gtk.Label(label=app_id)
-            label.set_xalign(0)
+            self.installed.show_all()
+            self.update_action_buttons()
+            return
+
+        self.installed_ids = {
+            line.strip() for line in result.stdout.splitlines() if line.strip()
+        }
+        if not self.installed_ids:
+            self.installed.pack_start(
+                Gtk.Label(label="No Flatpak apps installed yet."),
+                False, False, 0,
+            )
+        for app_id in sorted(self.installed_ids):
+            row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+            label = Gtk.Label(label=app_id, xalign=0)
             label.set_hexpand(True)
             row.pack_start(label, True, True, 0)
             launch = Gtk.Button(label="Launch")
-            launch.connect("clicked", lambda *_b, value=app_id:
-                           subprocess.Popen(["flatpak", "run", value]))
+            launch.connect("clicked", lambda *_button, value=app_id:
+                           self.launch(value))
             remove = Gtk.Button(label="Uninstall")
-            remove.connect("clicked", lambda *_b, value=app_id:
+            remove.connect("clicked", lambda *_button, value=app_id:
                            self.uninstall(value))
             row.pack_start(launch, False, False, 0)
             row.pack_start(remove, False, False, 0)
             self.installed.pack_start(row, False, False, 0)
         self.installed.show_all()
+        self.update_action_buttons()
+        self.status.set_text("{} app(s) installed for this user.".format(
+            len(self.installed_ids)
+        ))
 
     def install(self, app_id):
-        result = flatpak("install", "--noninteractive", "--assumeyes",
-                         "flathub", app_id)
-        self.status.set_text(
-            "{} installed.".format(app_id) if result.returncode == 0
-            else (result.stderr.strip() or "Install failed.")
+        if not self.remote_ready:
+            self.status.set_text("Flathub is not ready. Connect and retry setup.")
+            return
+        self.run_async(
+            "Installing {}…".format(app_id), self.on_app_changed,
+            "install", "--noninteractive", "--assumeyes", "flathub", app_id,
+            timeout=900,
         )
-        self.refresh_installed()
 
     def uninstall(self, app_id):
-        result = flatpak("uninstall", "--noninteractive", "--assumeyes", app_id)
-        self.status.set_text(
-            "{} uninstalled.".format(app_id) if result.returncode == 0
-            else (result.stderr.strip() or "Uninstall failed.")
+        self.run_async(
+            "Uninstalling {}…".format(app_id), self.on_app_changed,
+            "uninstall", "--noninteractive", "--assumeyes", app_id,
+            timeout=900,
         )
-        self.refresh_installed()
+
+    def on_app_changed(self, result):
+        output = (result.stdout or result.stderr).strip()
+        if result.returncode == 0:
+            self.status.set_text(output or "App operation completed.")
+            self.refresh_installed()
+        else:
+            self.status.set_text(output or "The app operation failed.")
+
+    def launch(self, app_id):
+        try:
+            subprocess.Popen(
+                ["flatpak", "--user", "run", app_id],
+                start_new_session=True,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+        except OSError as error:
+            self.status.set_text("Could not launch {}: {}".format(app_id, error))
+
+
+def main():
+    window = AppStore()
+    Gtk.main()
 
 
 if __name__ == "__main__":
-    flatpak("remote-add", "--if-not-exists", "flathub",
-            "https://dl.flathub.org/repo/flathub.flatpakrepo")
-    window = AppStore()
-    window.show_all()
-    Gtk.main()
+    main()

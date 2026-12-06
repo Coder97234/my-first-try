@@ -102,7 +102,7 @@ def cpu_counters():
 
 class Optimizer(Gtk.Window):
     def __init__(self):
-        super().__init__(title="C720 Performance Optimizer")
+        super().__init__(title="Xyvora Performance Optimizer")
         self.set_default_size(820, 600)
         self.set_border_width(12)
         self.original_governor = cpu_governor()

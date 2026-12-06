@@ -1,7 +1,25 @@
 #!/bin/sh
 
-picom --config /etc/xdg/picom.conf &
-c720-desktop-shell &
+launch_if_available() {
+    command -v "$1" >/dev/null 2>&1 || return 0
+    "$@" >/dev/null 2>&1 &
+}
+
+# Keep even a failed shell startup on a usable, non-black desktop background.
+xsetroot -solid '#11101b' 2>/dev/null || true
+
+# XRender works on physical C720 graphics and basic virtual VGA adapters.
+launch_if_available picom --config /etc/xdg/picom.conf
+
+# Start a complete per-user audio session before opening the desktop apps.
+launch_if_available pipewire
+launch_if_available wireplumber
+launch_if_available pipewire-pulse
+
+# Give NetworkManager and Bluetooth actions a PolicyKit prompt when required.
+launch_if_available /usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1
 
 brightnessctl -s set 40% 2>/dev/null || true
 brightnessctl -d chromeos_keyboard_backlight -s set 40% 2>/dev/null || true
+
+c720-desktop-shell &

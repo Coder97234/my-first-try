@@ -1,19 +1,16 @@
-# Reproducible build environment
+# Xyvora build environment
 
-Stage 1 provides an Alpine 3.20 container with the tools needed for the C720
-rootfs and hybrid ISO stages.
+The reproducible build environment uses Alpine 3.20 and includes the tools for
+the root filesystem, initramfs, and hybrid BIOS/UEFI ISO.
 
-Build the environment:
-
-```sh
-docker build -t c720-os-builder build/
-```
-
-Enter it:
+From the repository root, build the rootfs and then the ISO:
 
 ```sh
-docker run --rm -it -v "$(pwd)":/workspace c720-os-builder
+./build/run-build.sh
+./build/make-c720-iso.sh
 ```
 
-The container is the build host only. The target OS will be assembled into
-`output/` through later build scripts and will not be committed to git.
+The container is only the build host. Generated files are written to the ignored
+`output/` directory; the bootable image is `output/c720-os.iso`. The live image
+logs in the `c720` user automatically and launches the Xyvora desktop without
+an installer or first-run setup.

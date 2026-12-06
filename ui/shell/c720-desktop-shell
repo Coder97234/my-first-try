@@ -1,102 +1,408 @@
 #!/usr/bin/env python3
 
-import os
 import signal
 import subprocess
 import sys
 from datetime import datetime
-from urllib.parse import quote
 
 import gi
+
 gi.require_version("Gtk", "3.0")
-from gi.repository import GLib, Gdk, Gtk
+from gi.repository import Gio, GLib, Gdk, Gtk
 
 
 PINNED = (
     ("Files", "pcmanfm", "system-file-manager"),
     ("Browser", "badwolf", "web-browser"),
     ("Terminal", "lxterminal", "utilities-terminal"),
-    ("Text", "mousepad", "text-editor"),
+    ("Notepad", "mousepad", "text-editor"),
     ("Settings", "c720-settings", "preferences-system"),
-    ("Optimizer", "c720-optimizer", "utilities-system-monitor"),
     ("App Store", "c720-app-store", "software-store"),
+    ("Optimizer", "c720-optimizer", "utilities-system-monitor"),
 )
 
+CSS = b"""
+window#xyvora-desktop {
+  background-color: #12101d;
+  color: #f2efff;
+}
+window#xyvora-taskbar {
+  background-color: #171522;
+  color: #f2efff;
+  border-top: 1px solid #46375f;
+}
+window#xyvora-menu {
+  background-color: #211d30;
+  color: #f2efff;
+  border: 1px solid #584773;
+  border-radius: 14px;
+}
+window#xyvora-splash {
+  background-color: #100d1b;
+}
+button {
+  color: #f2efff;
+  border-radius: 9px;
+  border: 1px solid #393249;
+  background-image: none;
+  background-color: #292538;
+  padding: 6px 9px;
+}
+button:hover {
+  background-color: #3a3150;
+  border-color: #7c5ba8;
+}
+button.xyvora-launcher {
+  min-width: 38px;
+  min-height: 32px;
+  padding: 1px 8px;
+  color: #d6b5ff;
+  background-color: #34264f;
+  border: 1px solid #73569c;
+  font-weight: bold;
+  font-size: 20px;
+}
+button.xyvora-shortcut {
+  min-width: 104px;
+  min-height: 82px;
+  background-color: rgba(31, 27, 47, 0.55);
+  border-color: rgba(196, 166, 255, 0.22);
+}
+button.xyvora-app-row {
+  background-color: transparent;
+  border-color: transparent;
+}
+button.xyvora-app-row:hover {
+  background-color: #373047;
+}
+label.xyvora-brand {
+  color: #c9a3ff;
+  font-size: 20px;
+  font-weight: bold;
+}
+label.xyvora-splash-title {
+  color: #c9a3ff;
+  font-size: 52px;
+  font-weight: bold;
+}
+"""
 
-def command_output(*args):
+
+def install_styles():
+    provider = Gtk.CssProvider()
+    provider.load_from_data(CSS)
+    Gtk.StyleContext.add_provider_for_screen(
+        Gdk.Screen.get_default(), provider,
+        Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION,
+    )
+
+
+def show_error(parent, title, message):
+    dialog = Gtk.MessageDialog(
+        transient_for=parent,
+        flags=Gtk.DialogFlags.MODAL,
+        message_type=Gtk.MessageType.ERROR,
+        buttons=Gtk.ButtonsType.CLOSE,
+        text=title,
+    )
+    dialog.format_secondary_text(message)
+    dialog.run()
+    dialog.destroy()
+
+
+def launch(command, parent=None):
     try:
-        return subprocess.run(args, text=True, stdout=subprocess.PIPE,
-                              stderr=subprocess.DEVNULL, timeout=2).stdout.strip()
-    except (OSError, subprocess.TimeoutExpired):
-        return ""
+        return subprocess.Popen(command, start_new_session=True)
+    except OSError as error:
+        if parent is not None:
+            show_error(parent, "Couldn't open that app", str(error))
+        return None
 
 
-def launch(command):
-    subprocess.Popen(command)
+def app_icon(icon_name, size=Gtk.IconSize.DIALOG):
+    return Gtk.Image.new_from_icon_name(icon_name, size)
+
+
+def monitor_geometry():
+    screen = Gdk.Screen.get_default()
+    monitor = screen.get_primary_monitor()
+    if monitor < 0:
+        monitor = 0
+    return screen, screen.get_monitor_geometry(monitor)
 
 
 class DesktopCanvas(Gtk.Window):
     def __init__(self):
-        super().__init__(title="C720 Desktop")
+        super().__init__(title="Xyvora Desktop")
+        self.set_name("xyvora-desktop")
         self.set_decorated(False)
-        self.set_app_paintable(True)
-        self.set_visual(self.get_screen().get_rgba_visual())
-        self.fullscreen()
-        box = Gtk.Fixed()
-        box.put(Gtk.Image.new_from_icon_name("computer", Gtk.IconSize.DIALOG),
-                32, 40)
-        label = Gtk.Label(label="Acer C720")
-        label.get_style_context().add_class("desktop-icon-label")
-        box.put(label, 28, 120)
-        self.add(box)
-        self.connect("realize", self.on_realize)
-        self.show_all()
+        self.set_type_hint(Gdk.WindowTypeHint.DESKTOP)
+        self.set_skip_taskbar_hint(True)
+        self.set_skip_pager_hint(True)
+        self.set_keep_below(True)
 
-    def on_realize(self, *_):
-        self.get_window().set_type_hint(Gdk.WindowTypeHint.DESKTOP)
+        shortcuts = Gtk.Grid(column_spacing=12, row_spacing=12)
+        shortcuts.set_margin_start(20)
+        shortcuts.set_margin_top(24)
+        shortcuts.set_halign(Gtk.Align.START)
+        shortcuts.set_valign(Gtk.Align.START)
+        for index, (name, command, icon) in enumerate(PINNED):
+            button = Gtk.Button()
+            button.set_tooltip_text("Open {}".format(name))
+            button.get_style_context().add_class("xyvora-shortcut")
+            content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=5)
+            content.pack_start(app_icon(icon), False, False, 0)
+            label = Gtk.Label(label=name)
+            label.set_line_wrap(True)
+            content.pack_start(label, False, False, 0)
+            button.add(content)
+            button.connect("clicked", lambda _button, cmd=command:
+                           launch([cmd], self))
+            shortcuts.attach(button, index % 2, index // 2, 1, 1)
+
+        self.add(shortcuts)
+        self.show_all()
+        self.fullscreen()
+
+
+class StartMenu(Gtk.Window):
+    def __init__(self, taskbar):
+        super().__init__(title="Xyvora applications")
+        self.taskbar = taskbar
+        self.set_name("xyvora-menu")
+        self.set_decorated(False)
+        self.set_type_hint(Gdk.WindowTypeHint.POPUP_MENU)
+        self.set_skip_taskbar_hint(True)
+        self.set_skip_pager_hint(True)
+        self.set_keep_above(True)
+        self.set_default_size(420, 520)
+        self.connect("key-press-event", self.on_key_press)
+
+        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=9)
+        root.set_margin_top(12)
+        root.set_margin_bottom(12)
+        root.set_margin_start(12)
+        root.set_margin_end(12)
+
+        heading = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        brand = Gtk.Label(label="Xyvora")
+        brand.get_style_context().add_class("xyvora-brand")
+        heading.pack_start(brand, False, False, 0)
+        heading.pack_end(Gtk.Label(label="Applications"), False, False, 0)
+        root.pack_start(heading, False, False, 0)
+
+        self.search = Gtk.SearchEntry()
+        self.search.set_placeholder_text("Search apps")
+        self.search.connect("search-changed", self.on_search_changed)
+        self.search.connect("activate", self.on_search_activate)
+        root.pack_start(self.search, False, False, 0)
+
+        self.notebook = Gtk.Notebook()
+        root.pack_start(self.notebook, True, True, 0)
+        self.pinned_buttons = []
+        self.app_rows = []
+        self.build_pinned_page()
+        self.build_all_apps_page()
+
+        footer = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=7)
+        footer.pack_end(self.power_button("Power off", "system-shutdown",
+                                          ["doas", "poweroff"]), False, False, 0)
+        footer.pack_end(self.power_button("Restart", "system-reboot",
+                                          ["doas", "reboot"]), False, False, 0)
+        footer.pack_end(self.power_button("Log out", "system-log-out",
+                                          ["openbox", "--exit"]), False, False, 0)
+        root.pack_end(footer, False, False, 0)
+        self.add(root)
+
+    def build_pinned_page(self):
+        page = Gtk.Grid(column_spacing=8, row_spacing=8)
+        page.set_column_homogeneous(True)
+        page.set_row_homogeneous(True)
+        page.set_margin_top(10)
+        for index, (name, command, icon) in enumerate(PINNED):
+            button = Gtk.Button()
+            button.set_tooltip_text("Open {}".format(name))
+            content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=5)
+            content.pack_start(app_icon(icon, Gtk.IconSize.DIALOG), False, False, 0)
+            content.pack_start(Gtk.Label(label=name), False, False, 0)
+            button.add(content)
+            button.connect("clicked", lambda _button, cmd=command:
+                           self.launch_command(cmd))
+            page.attach(button, index % 3, index // 3, 1, 1)
+            self.pinned_buttons.append((name.casefold(), button))
+        self.notebook.append_page(page, Gtk.Label(label="Pinned"))
+
+    def build_all_apps_page(self):
+        self.apps_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
+        self.apps_box.set_margin_top(6)
+        self.apps_box.set_margin_bottom(6)
+        self.apps_box.set_margin_start(4)
+        self.apps_box.set_margin_end(4)
+        scroller = Gtk.ScrolledWindow()
+        scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        scroller.add(self.apps_box)
+        self.apps_status = Gtk.Label(label="")
+        self.apps_status.set_margin_top(6)
+        page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        page.pack_start(self.apps_status, False, False, 0)
+        page.pack_start(scroller, True, True, 0)
+        self.notebook.append_page(page, Gtk.Label(label="All apps"))
+
+    def refresh_apps(self):
+        for child in self.apps_box.get_children():
+            self.apps_box.remove(child)
+        self.app_rows = []
+        seen = set()
+        try:
+            app_infos = Gio.AppInfo.get_all()
+        except GLib.Error:
+            app_infos = []
+
+        for app_info in sorted(
+            app_infos,
+            key=lambda app: (app.get_name() or "").casefold(),
+        ):
+            try:
+                if not app_info.should_show():
+                    continue
+            except (AttributeError, GLib.Error):
+                continue
+            app_id = app_info.get_id() or app_info.get_name() or ""
+            if app_id in seen:
+                continue
+            seen.add(app_id)
+            name = app_info.get_name() or app_id
+            if not name:
+                continue
+
+            row = Gtk.Button()
+            row.get_style_context().add_class("xyvora-app-row")
+            row.set_tooltip_text("Open {}".format(name))
+            content = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+            try:
+                icon = app_info.get_icon()
+                image = (Gtk.Image.new_from_gicon(icon, Gtk.IconSize.BUTTON)
+                         if icon else app_icon("application-x-executable",
+                                               Gtk.IconSize.BUTTON))
+            except (GLib.Error, TypeError):
+                image = app_icon("application-x-executable", Gtk.IconSize.BUTTON)
+            content.pack_start(image, False, False, 0)
+            label = Gtk.Label(label=name, xalign=0)
+            label.set_hexpand(True)
+            content.pack_start(label, True, True, 0)
+            row.add(content)
+            row.connect("clicked", lambda _button, info=app_info:
+                        self.launch_app(info))
+            self.apps_box.pack_start(row, False, False, 0)
+            self.app_rows.append((name.casefold(), row))
+
+        self.apps_box.show_all()
+        self.apply_search()
+
+    def apply_search(self):
+        query = self.search.get_text().strip().casefold()
+        for name, button in self.pinned_buttons:
+            button.set_visible(not query or query in name)
+        visible = 0
+        for name, row in self.app_rows:
+            matches = not query or query in name
+            row.set_visible(matches)
+            visible += int(matches)
+        if query and visible == 0:
+            self.apps_status.set_text("No matching apps were found.")
+        else:
+            self.apps_status.set_text("{} apps".format(visible))
+        return visible
+
+    def on_search_changed(self, *_):
+        if self.search.get_text().strip():
+            self.notebook.set_current_page(1)
+        elif self.notebook.get_current_page() == 1:
+            self.notebook.set_current_page(0)
+        self.apply_search()
+
+    def on_search_activate(self, *_):
+        query = self.search.get_text().strip().casefold()
+        for name, row in self.app_rows:
+            if query and query in name:
+                row.clicked()
+                break
+
+    def on_key_press(self, _window, event):
+        if event.keyval == Gdk.KEY_Escape:
+            self.hide()
+            return True
+        return False
+
+    def launch_command(self, command):
+        self.hide()
+        launch([command], self)
+
+    def launch_app(self, app_info):
+        try:
+            app_info.launch([], None)
+            self.hide()
+        except GLib.Error as error:
+            show_error(self, "Couldn't open that app", str(error))
+
+    def power_button(self, tooltip, icon, command):
+        button = Gtk.Button()
+        button.set_tooltip_text(tooltip)
+        button.set_image(app_icon(icon, Gtk.IconSize.BUTTON))
+        button.connect("clicked", lambda *_: self.run_power_command(command))
+        return button
+
+    def run_power_command(self, command):
+        self.hide()
+        launch(command, self)
 
 
 class Taskbar(Gtk.Window):
     def __init__(self):
-        super().__init__(title="C720 Taskbar")
+        super().__init__(title="Xyvora taskbar")
+        self.set_name("xyvora-taskbar")
         self.set_decorated(False)
-        self.set_app_paintable(True)
         self.set_type_hint(Gdk.WindowTypeHint.DOCK)
-        self.set_accept_focus(True)
+        self.set_accept_focus(False)
         self.set_skip_taskbar_hint(True)
         self.set_skip_pager_hint(True)
+        self.set_keep_above(True)
 
-        screen = Gdk.Screen.get_default()
-        monitor = screen.get_primary_monitor()
-        rect = screen.get_monitor_geometry(monitor)
-        height = 42
-        self.move(rect.x, rect.y + rect.height - height)
-        self.resize(rect.width, height)
+        _screen, rect = monitor_geometry()
+        self.bar_height = 44
+        self.move(rect.x, rect.y + rect.height - self.bar_height)
+        self.resize(rect.width, self.bar_height)
 
         bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=5)
-        bar.set_margin_start(6)
-        bar.set_margin_end(6)
+        bar.set_margin_start(7)
+        bar.set_margin_end(7)
+        bar.set_margin_top(4)
+        bar.set_margin_bottom(4)
 
-        self.start = Gtk.Button(label="  Start  ")
-        self.start.get_style_context().add_class("start-button")
-        self.start.connect("clicked", self.toggle_start)
-        bar.pack_start(self.start, False, False, 0)
+        self.launcher = Gtk.Button(label="X")
+        self.launcher.set_tooltip_text("Open Xyvora apps")
+        self.launcher.get_style_context().add_class("xyvora-launcher")
+        self.launcher.connect("clicked", self.toggle_start)
+        bar.pack_start(self.launcher, False, False, 0)
+        bar.pack_start(Gtk.Separator(orientation=Gtk.Orientation.VERTICAL),
+                       False, False, 4)
 
         for name, command, icon in PINNED:
             button = Gtk.Button()
             button.set_tooltip_text(name)
-            button.set_image(Gtk.Image.new_from_icon_name(icon, Gtk.IconSize.BUTTON))
-            button.connect("clicked", lambda _b, cmd=command: launch([cmd]))
+            button.set_image(app_icon(icon, Gtk.IconSize.BUTTON))
+            button.connect("clicked", lambda _button, cmd=command:
+                           launch([cmd], self))
             bar.pack_start(button, False, False, 0)
 
-        bar.pack_end(self.clock_label(), False, False, 0)
-        bar.pack_end(self.status_button("Bluetooth", "bluetooth-active",
-                                         "blueman-manager"), False, False, 0)
-        bar.pack_end(self.status_button("Wi-Fi", "network-wireless",
-                                         "c720-settings"), False, False, 0)
+        bar.pack_end(self.clock_label(), False, False, 8)
         bar.pack_end(self.status_button("Volume", "audio-volume-high",
                                          "pavucontrol"), False, False, 0)
-        bar.pack_end(self.status_button("Brightness", "display-brightness",
+        bar.pack_end(self.status_button("Bluetooth", "bluetooth-active",
+                                         "blueman-manager"), False, False, 0)
+        bar.pack_end(self.status_button("Wi-Fi and network", "network-wireless",
+                                         "c720-settings"), False, False, 0)
+        bar.pack_end(self.status_button("Brightness and display", "display-brightness",
                                          "c720-settings"), False, False, 0)
 
         self.add(bar)
@@ -107,12 +413,13 @@ class Taskbar(Gtk.Window):
     def status_button(self, tooltip, icon, command):
         button = Gtk.Button()
         button.set_tooltip_text(tooltip)
-        button.set_image(Gtk.Image.new_from_icon_name(icon, Gtk.IconSize.BUTTON))
-        button.connect("clicked", lambda *_: launch([command]))
+        button.set_image(app_icon(icon, Gtk.IconSize.BUTTON))
+        button.connect("clicked", lambda *_: launch([command], self))
         return button
 
     def clock_label(self):
         self.clock = Gtk.Label()
+        self.clock.set_margin_start(6)
         self.update_clock()
         return self.clock
 
@@ -123,76 +430,59 @@ class Taskbar(Gtk.Window):
     def toggle_start(self, *_):
         if self.start_menu.get_visible():
             self.start_menu.hide()
-        else:
-            rect = self.get_allocation()
-            self.start_menu.move(self.get_position()[0] + 6,
-                                 self.get_position()[1] - 520)
-            self.start_menu.show_all()
-            self.start_menu.search.grab_focus()
+            return
+        screen, rect = monitor_geometry()
+        menu_height = min(520, max(360, rect.height - self.bar_height - 12))
+        menu_width = min(420, max(340, rect.width - 16))
+        bar_x, bar_y = self.get_position()
+        self.start_menu.set_default_size(menu_width, menu_height)
+        self.start_menu.move(
+            min(max(rect.x + 6, bar_x + 6), rect.x + rect.width - menu_width),
+            max(rect.y + 4, bar_y - menu_height - 4),
+        )
+        self.start_menu.refresh_apps()
+        self.start_menu.show_all()
+        self.start_menu.apply_search()
+        self.start_menu.search.grab_focus()
 
 
-class StartMenu(Gtk.Window):
-    def __init__(self, taskbar):
-        super().__init__(title="Start")
-        self.taskbar = taskbar
+class BootSplash(Gtk.Window):
+    def __init__(self):
+        super().__init__(title="Xyvora")
+        self.set_name("xyvora-splash")
         self.set_decorated(False)
+        self.set_type_hint(Gdk.WindowTypeHint.SPLASHSCREEN)
         self.set_skip_taskbar_hint(True)
-        self.set_type_hint(Gdk.WindowTypeHint.POPUP_MENU)
-        self.resize(420, 520)
+        self.set_skip_pager_hint(True)
+        self.set_accept_focus(False)
         self.set_keep_above(True)
 
-        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        root.set_margin_top(12)
-        root.set_margin_bottom(12)
-        root.set_margin_start(12)
-        root.set_margin_end(12)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        box.set_halign(Gtk.Align.CENTER)
+        box.set_valign(Gtk.Align.CENTER)
+        title = Gtk.Label(label="Xyvora")
+        title.get_style_context().add_class("xyvora-splash-title")
+        box.pack_start(title, False, False, 0)
+        self.add(box)
+        self.fullscreen()
+        self.show_all()
+        GLib.timeout_add(2400, self.dismiss)
 
-        self.search = Gtk.SearchEntry()
-        self.search.set_placeholder_text("Search apps")
-        root.pack_start(self.search, False, False, 0)
-
-        grid = Gtk.Grid(column_spacing=10, row_spacing=10)
-        grid.set_column_homogeneous(True)
-        for index, (name, command, icon) in enumerate(PINNED):
-            button = Gtk.Button()
-            box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
-            box.pack_start(Gtk.Image.new_from_icon_name(icon, Gtk.IconSize.DIALOG),
-                           False, False, 0)
-            box.pack_start(Gtk.Label(label=name), False, False, 0)
-            button.add(box)
-            button.connect("clicked", lambda _b, cmd=command: self.launch_from_menu(cmd))
-            grid.attach(button, index % 3, index // 3, 1, 1)
-        root.pack_start(grid, False, False, 0)
-
-        power = Gtk.Box(spacing=8)
-        power.pack_end(self.power_button("Shut Down", "system-shutdown",
-                                         "doas poweroff"), False, False, 0)
-        power.pack_end(self.power_button("Restart", "system-reboot",
-                                         "doas reboot"), False, False, 0)
-        power.pack_end(self.power_button("Log Out", "system-log-out",
-                                         "openbox --exit"), False, False, 0)
-        root.pack_end(power, False, False, 0)
-        self.add(root)
-
-    def power_button(self, tooltip, icon, command):
-        button = Gtk.Button()
-        button.set_tooltip_text(tooltip)
-        button.set_image(Gtk.Image.new_from_icon_name(icon, Gtk.IconSize.BUTTON))
-        button.connect("clicked", lambda *_: (self.hide(),
-                                              launch(command.split())))
-        return button
-
-    def launch_from_menu(self, command):
+    def dismiss(self):
         self.hide()
-        launch([command])
+        return False
+
+
+def main():
+    Gtk.init(sys.argv)
+    install_styles()
+    desktop = DesktopCanvas()
+    taskbar = Taskbar()
+    signal.signal(signal.SIGUSR1,
+                   lambda *_: GLib.idle_add(taskbar.toggle_start))
+    _splash = BootSplash()
+    Gtk.main()
 
 
 if __name__ == "__main__":
-    Gtk.init(sys.argv)
-    if "--start" in sys.argv:
-        subprocess.run(["pkill", "-USR1", "-f", "/usr/local/bin/c720-desktop-shell"], check=False)
-        sys.exit(0)
-    DesktopCanvas()
-    taskbar = Taskbar()
-    signal.signal(signal.SIGUSR1, lambda *_: GLib.idle_add(taskbar.toggle_start))
-    Gtk.main()
+    main()

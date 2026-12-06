@@ -10,6 +10,10 @@ if [ ! -d "$ROOTFS" ]; then
     echo "ERROR: rootfs directory does not exist: $ROOTFS" >&2
     exit 1
 fi
+if [ ! -s "$ROOTFS/boot/vmlinuz-lts" ]; then
+    echo "ERROR: rootfs kernel is missing: $ROOTFS/boot/vmlinuz-lts" >&2
+    exit 1
+fi
 
 ROOTFS_KB=$(du -sk "$ROOTFS" | awk '{print $1}')
 ROOTFS_BYTES=$((ROOTFS_KB * 1024))
@@ -38,12 +42,33 @@ else
 fi
 
 required_files="
+/sbin/agetty
+/usr/bin/startx
+/usr/bin/openbox-session
+/usr/bin/nmcli
+/usr/bin/xsetroot
+/usr/local/bin/c720-desktop-shell
+/usr/local/bin/c720-settings
+/usr/local/bin/c720-optimizer
 /usr/local/bin/c720-app-store
+/usr/local/sbin/c720-optimizer-admin
 /usr/share/applications/c720-app-store.desktop
+/usr/share/applications/c720-settings.desktop
+/etc/inittab
+/etc/doas.conf
+/etc/init.d/dbus
+/etc/init.d/iwd
+/etc/init.d/networkmanager
+/etc/init.d/bluetooth
+/etc/init.d/zram-init
 /etc/xdg/openbox/autostart
 /etc/xdg/openbox/rc.xml
 /etc/xdg/openbox/menu.xml
 /etc/local.d/c720-drivers.start
+/etc/NetworkManager/conf.d/10-xyvora-iwd.conf
+/etc/hostname
+/home/c720/.profile
+/home/c720/.xinitrc
 "
 
 for file in $required_files; do
@@ -53,4 +78,30 @@ for file in $required_files; do
     fi
 done
 
-echo "PASS: required desktop and C720 support files are present"
+if ! grep -Fq 'tty1::respawn:/sbin/agetty --autologin c720' "$ROOTFS/etc/inittab"; then
+    echo "ERROR: tty1 is not configured for automatic Xyvora desktop login" >&2
+    exit 4
+fi
+if [ "$(cat "$ROOTFS/etc/hostname")" != "xyvora" ]; then
+    echo "ERROR: the live system hostname is not set to Xyvora" >&2
+    exit 4
+fi
+for program in \
+    "$ROOTFS/usr/local/bin/c720-desktop-shell" \
+    "$ROOTFS/usr/local/bin/c720-settings" \
+    "$ROOTFS/usr/local/bin/c720-optimizer" \
+    "$ROOTFS/usr/local/bin/c720-app-store" \
+    "$ROOTFS/sbin/agetty"; do
+    if [ ! -x "$program" ]; then
+        echo "ERROR: required program is not executable: $program" >&2
+        exit 5
+    fi
+done
+for service in dbus iwd networkmanager bluetooth zram-init local; do
+    if [ ! -L "$ROOTFS/etc/runlevels/default/$service" ]; then
+        echo "ERROR: OpenRC service is not enabled: $service" >&2
+        exit 6
+    fi
+done
+
+echo "PASS: boot, automatic desktop login, apps, and C720 support files are present"

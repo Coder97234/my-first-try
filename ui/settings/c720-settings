@@ -22,7 +22,7 @@ def run_async(args):
 
 class Settings(Gtk.Window):
     def __init__(self):
-        super().__init__(title="C720 Settings")
+        super().__init__(title="Xyvora Settings")
         self.set_default_size(760, 560)
         self.set_border_width(12)
 
@@ -135,7 +135,7 @@ class Settings(Gtk.Window):
         return box
 
     def info_page(self):
-        box = self.section("Acer C720")
+        box = self.section("Xyvora system · Acer C720")
         cpu = run(["sh", "-c", "grep -m1 'model name' /proc/cpuinfo"])
         ram = run(["sh", "-c", "awk '/MemTotal/ {print $2 \" kB\"}' /proc/meminfo"])
         storage = run(["df", "-h", "/"])
