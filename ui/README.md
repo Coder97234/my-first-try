@@ -1,13 +1,15 @@
-# Custom C720 desktop UI
+# Xyvora desktop
 
-The UI has no third-party desktop panel or menu. Openbox is used only as the
-X11 window manager. The GTK3 shell owns the bottom taskbar, Start menu,
-desktop canvas, status controls, and transparency through picom.
+Openbox provides the X11 window manager; the GTK3 Xyvora shell draws the
+branded desktop, bottom taskbar, searchable app drawer, and startup splash. The
+app drawer uses an **X** button instead of a Windows logo. The live system
+automatically starts the desktop after login and does not run an installer.
 
 ## Files
 
-- `shell/c720-desktop-shell`: taskbar, Start menu, desktop icon canvas, clock,
-  and system status controls.
+- `shell/c720-desktop-shell`: desktop shortcuts, X taskbar button, pinned
+  launchers, searchable list of installed desktop apps, clock, and the brief
+  purple Xyvora splash.
 - `settings/c720-settings`: Wi-Fi, Bluetooth, display, brightness, sound, and
   system information.
 - `optimizer/c720-optimizer`: live system monitoring, game mode, CPU
@@ -15,10 +17,10 @@ desktop canvas, status controls, and transparency through picom.
   controls. Open it with Ctrl+Shift+Esc.
 - `optimizer/c720-optimizer-admin`: narrowly scoped CPU-governor helper used
   by the optimizer through `doas`.
-- `store/c720-app-store`: GTK3 wrapper around Flatpak and Flathub.
-- `picom.conf`: compositing, transparency, fading, and shadows.
+- `store/c720-app-store`: asynchronous GTK3 Flathub store using user-scoped
+  Flatpak installs.
+- `picom.conf`: conservative XRender compositing settings for hardware and
+  virtual VGA.
 
-## Launchers
-
-The build installs desktop launchers for Settings and App Store and copies the
-executables to `/usr/local/bin`.
+The live overlay is temporary. User files and Flatpak applications are lost
+when the live machine is rebooted.

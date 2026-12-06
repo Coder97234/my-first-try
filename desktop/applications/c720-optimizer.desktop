@@ -1,6 +1,6 @@
 [Desktop Entry]
-Name=Performance Optimizer
-Comment=Monitor and tune C720 performance and network settings
+Name=Xyvora Performance Optimizer
+Comment=Monitor and tune system performance and network settings
 Exec=c720-optimizer
 Icon=utilities-system-monitor
 Terminal=false

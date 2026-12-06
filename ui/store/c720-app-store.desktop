@@ -1,6 +1,6 @@
 [Desktop Entry]
-Name=C720 App Store
-Comment=Install and launch Flatpak apps
+Name=Xyvora App Store
+Comment=Install and launch user apps from Flathub
 Exec=c720-app-store
 Icon=software-store
 Terminal=false

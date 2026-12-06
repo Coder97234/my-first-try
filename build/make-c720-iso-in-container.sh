@@ -26,33 +26,49 @@ mkdir -p "$ISO_ROOT/boot/grub" "$ISO_ROOT/live"
 cp "$ROOTFS/boot/vmlinuz-lts" "$ISO_ROOT/boot/vmlinuz-lts"
 
 mkinitfs -b "$ROOTFS" \
-    -F "base ata cdrom scsi usb squashfs" \
+    -F "base ata cdrom scsi usb squashfs virtio nvme mmc" \
     -i /workspace/build/live-init \
     -o "$ISO_ROOT/boot/initramfs-c720" \
     "$KERNEL_VERSION"
 
+if [ ! -s "$ISO_ROOT/boot/initramfs-c720" ]; then
+    echo "ERROR: mkinitfs did not create a non-empty live initramfs" >&2
+    exit 1
+fi
+
 mksquashfs "$ROOTFS" "$ISO_ROOT/live/rootfs.squashfs" \
     -comp xz -b 1M -noappend
+if [ ! -s "$ISO_ROOT/live/rootfs.squashfs" ]; then
+    echo "ERROR: mksquashfs did not create the live root filesystem" >&2
+    exit 1
+fi
 
 cat > "$ISO_ROOT/boot/grub/grub.cfg" <<'EOF'
 set default=0
-set timeout=5
+set timeout=4
 
-menuentry "C720 OS (live desktop)" {
-    search --no-floppy --label C720_OS --set=root
-    linux /boot/vmlinuz-lts console=tty0 console=ttyS0,115200n8 quiet loglevel=4
+menuentry "Xyvora (live desktop)" {
+    search --no-floppy --label XYVORA --set=root
+    linux /boot/vmlinuz-lts console=tty0
     initrd /boot/initramfs-c720
 }
 
-menuentry "C720 OS (safe graphics)" {
-    search --no-floppy --label C720_OS --set=root
-    linux /boot/vmlinuz-lts nomodeset console=tty0 console=ttyS0,115200n8 quiet loglevel=4
+menuentry "Xyvora (safe graphics)" {
+    search --no-floppy --label XYVORA --set=root
+    linux /boot/vmlinuz-lts nomodeset console=tty0
     initrd /boot/initramfs-c720
 }
 EOF
 
+if ! grep -q 'label XYVORA' "$ISO_ROOT/boot/grub/grub.cfg" ||
+    ! grep -q 'console=tty0' "$ISO_ROOT/boot/grub/grub.cfg" ||
+    grep -q 'console=ttyS0' "$ISO_ROOT/boot/grub/grub.cfg"; then
+    echo "ERROR: GRUB is not configured for the Xyvora display console" >&2
+    exit 1
+fi
+
 rm -f "$ISO_FILE"
-grub-mkrescue -o "$ISO_FILE" -V C720_OS "$ISO_ROOT"
+grub-mkrescue -o "$ISO_FILE" -V XYVORA "$ISO_ROOT"
 
 ISO_BYTES=$(wc -c < "$ISO_FILE")
 ISO_MIB=$((ISO_BYTES / 1048576))

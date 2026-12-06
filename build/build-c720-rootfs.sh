@@ -22,19 +22,20 @@ https://dl-cdn.alpinelinux.org/alpine/v3.20/community
 EOF
 
 apk add --root "$ROOTFS" --initdb --no-cache --arch x86_64 \
-    alpine-base linux-lts mkinitfs kmod \
+    alpine-base linux-lts mkinitfs kmod agetty \
     i2c-tools usbutils \
     linux-firmware \
-    mesa-dri-gallium xf86-video-intel xf86-video-modesetting \
-    alsa-utils pipewire pipewire-alsa wireplumber pavucontrol brightnessctl \
-    openbox xorg-server xinit picom feh xdotool \
+    mesa-dri-gallium xf86-video-intel xf86-video-modesetting xf86-video-vesa \
+    alsa-utils pipewire pipewire-pulse pipewire-alsa wireplumber pavucontrol brightnessctl \
+    openbox xorg-server xinit xsetroot picom feh xdotool \
     xf86-input-libinput xf86-input-synaptics \
     pcmanfm gvfs gvfs-mtp gvfs-smb udisks2 \
     lxterminal mousepad badwolf arandr \
-    networkmanager network-manager-applet \
-    bluez blueman \
-    dbus polkit fuse3 flatpak xdg-desktop-portal-gtk procps \
-    py3-gobject3 py3-cairo gtk+3.0 zram-init \
+    networkmanager networkmanager-cli networkmanager-wifi networkmanager-openrc \
+    network-manager-applet iwd iwd-openrc \
+    bluez bluez-openrc blueman \
+    dbus dbus-openrc polkit polkit-gnome fuse3 flatpak xdg-desktop-portal-gtk procps \
+    py3-gobject3 py3-cairo gtk+3.0 adwaita-icon-theme font-dejavu zram-init zram-init-openrc \
     gcompat
 
 find "$ROOTFS/lib/firmware" -mindepth 1 -maxdepth 1 \
@@ -49,8 +50,16 @@ mkdir -p \
     "$ROOTFS/etc/xdg/openbox" \
     "$ROOTFS/etc/skel/.config/pcmanfm" \
     "$ROOTFS/usr/share/applications" \
+    "$ROOTFS/etc/local.d" \
+    "$ROOTFS/etc/NetworkManager/conf.d" \
     "$ROOTFS/usr/local/bin" \
     "$ROOTFS/usr/local/sbin"
+
+cat > "$ROOTFS/etc/NetworkManager/conf.d/10-xyvora-iwd.conf" <<'EOF'
+[device]
+wifi.backend=iwd
+EOF
+printf '%s\n' 'xyvora' > "$ROOTFS/etc/hostname"
 
 cp /workspace/desktop/autostart "$ROOTFS/etc/xdg/openbox/autostart"
 cp /workspace/desktop/rc.xml "$ROOTFS/etc/xdg/openbox/rc.xml"
@@ -59,7 +68,6 @@ cp /workspace/desktop/applications/c720-app-store.desktop \
     "$ROOTFS/usr/share/applications/c720-app-store.desktop"
 cp /workspace/desktop/applications/c720-optimizer.desktop \
     "$ROOTFS/usr/share/applications/c720-optimizer.desktop"
-cp /workspace/apps/c720-app-store "$ROOTFS/usr/local/bin/c720-app-store"
 cp /workspace/drivers/load-c720-drivers.sh \
     "$ROOTFS/etc/local.d/c720-drivers.start"
 cp /workspace/ui/picom.conf "$ROOTFS/etc/xdg/picom.conf"

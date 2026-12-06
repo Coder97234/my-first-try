@@ -4,7 +4,15 @@ set -eu
 ROOTFS=${1:-output/rootfs}
 
 if [ ! -x "$ROOTFS/sbin/agetty" ]; then
-    echo "ERROR: agetty is missing from the rootfs" >&2
+    echo "ERROR: agetty is missing from the rootfs; install the agetty package" >&2
+    exit 1
+fi
+if [ ! -x "$ROOTFS/usr/bin/startx" ]; then
+    echo "ERROR: startx is missing from the rootfs" >&2
+    exit 1
+fi
+if [ ! -x "$ROOTFS/usr/bin/openbox-session" ]; then
+    echo "ERROR: openbox-session is missing from the rootfs" >&2
     exit 1
 fi
 
@@ -23,23 +31,43 @@ if ! chroot "$ROOTFS" /usr/sbin/adduser -D -u 1000 \
 fi
 
 for group in audio video input netdev plugdev wheel; do
+    if ! grep -q "^${group}:" "$ROOTFS/etc/group"; then
+        chroot "$ROOTFS" /usr/sbin/addgroup -S "$group" >/dev/null 2>&1 || true
+    fi
     chroot "$ROOTFS" /usr/sbin/addgroup c720 "$group" >/dev/null 2>&1 || true
 done
 
 mkdir -p "$ROOTFS/home/c720"
 cat > "$ROOTFS/home/c720/.profile" <<'EOF'
 if [ "$(tty 2>/dev/null)" = /dev/tty1 ] && [ -z "$DISPLAY" ]; then
-    exec startx
+    startx
+    printf '\nXyvora desktop stopped (exit %s). You are at the recovery shell.\n' "$?"
 fi
 EOF
 cat > "$ROOTFS/home/c720/.xinitrc" <<'EOF'
+# Flatpak-installed desktop launchers should appear in Xyvora's app drawer.
+XDG_DATA_DIRS=${XDG_DATA_DIRS:-/usr/local/share:/usr/share}
+export XDG_DATA_DIRS="$HOME/.local/share/flatpak/exports/share:/var/lib/flatpak/exports/share:$XDG_DATA_DIRS"
+
+if [ -z "${XDG_RUNTIME_DIR:-}" ] || [ ! -d "$XDG_RUNTIME_DIR" ]; then
+    XDG_RUNTIME_DIR="/tmp/xyvora-runtime-$(id -u)"
+fi
+export XDG_RUNTIME_DIR
+mkdir -p "$XDG_RUNTIME_DIR"
+chmod 0700 "$XDG_RUNTIME_DIR"
+export XDG_SESSION_TYPE=x11
+export XDG_CURRENT_DESKTOP=Xyvora
+
+if command -v dbus-run-session >/dev/null 2>&1; then
+    exec dbus-run-session -- openbox-session
+fi
 exec openbox-session
 EOF
 chown -R 1000:1000 "$ROOTFS/home/c720"
 chmod 0755 "$ROOTFS/home/c720"
 chmod 0644 "$ROOTFS/home/c720/.profile" "$ROOTFS/home/c720/.xinitrc"
 
-mkdir -p "$ROOTFS/etc/doas.d"
+mkdir -p "$ROOTFS/etc/doas.d" "$ROOTFS/etc/runlevels/default"
 cat > "$ROOTFS/etc/doas.conf" <<'EOF'
 permit nopass c720 as root cmd /sbin/poweroff
 permit nopass c720 as root cmd /sbin/reboot
@@ -47,14 +75,22 @@ permit nopass c720 as root cmd /usr/local/sbin/c720-optimizer-admin
 EOF
 chmod 0600 "$ROOTFS/etc/doas.conf"
 
-sed -i \
-    's#^tty1::respawn:.*#tty1::respawn:/sbin/agetty --autologin c720 --noclear 38400 tty1 linux#' \
-    "$ROOTFS/etc/inittab"
+inittab="$ROOTFS/etc/inittab"
+if [ ! -f "$inittab" ]; then
+    echo "ERROR: /etc/inittab is missing from the rootfs" >&2
+    exit 1
+fi
+# Replace any stock tty1 getty entry and add the auto-login entry if none exists.
+sed -i '/^tty1:/d' "$inittab"
+printf '%s\n' \
+    'tty1::respawn:/sbin/agetty --autologin c720 --noclear 38400 tty1 linux' \
+    >> "$inittab"
+printf '%s\n' 'xyvora' > "$ROOTFS/etc/hostname"
 
-for service in dbus networkmanager bluetooth; do
+for service in dbus iwd networkmanager bluetooth zram-init local; do
     if [ -x "$ROOTFS/etc/init.d/$service" ]; then
         ln -sf "/etc/init.d/$service" "$ROOTFS/etc/runlevels/default/$service"
     fi
 done
 
-echo "Configured automatic C720 desktop login"
+echo "Configured automatic Xyvora desktop login (no setup wizard)"

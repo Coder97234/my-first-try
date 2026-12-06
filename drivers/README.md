@@ -30,9 +30,10 @@ Alpine packages:
 - `iwd` for WLAN management
 - `bluez` for Bluetooth
 
-Copy firmware into both the initramfs and rootfs. The initramfs copy allows
-early WLAN setup; the rootfs copy preserves firmware for runtime updates and
-hot-plugged devices.
+The live boot does not need WLAN before the root filesystem is mounted, so
+the ISO keeps the Atheros firmware in the rootfs and loads the Wi-Fi and
+Bluetooth drivers during OpenRC startup. If network access is later added to
+the initramfs, include the matching radio modules and firmware there too.
 
 ## Graphics and display
 
@@ -83,11 +84,13 @@ The ISO build script must:
 
 1. Install every package listed in `manifest.yml`.
 2. Install `kmod` and place `modprobe` in the initramfs.
-3. Install the relevant kernel modules for the selected kernel.
-4. Copy `/lib/firmware/ath9k` and `/lib/firmware/atheros` into the initramfs.
-5. Copy `load-c720-drivers.sh` into `/etc/local.d/c720-drivers.start` or
-   invoke it from the initramfs handoff path.
-6. Run `mkinitfs`/`mkinitramfs` with the C720 modules and firmware retained.
+3. Include the selected kernel's optical, USB, SATA, loop, squashfs,
+   overlay, virtual, NVMe, and SD-storage modules in the initramfs.
+4. Keep the Atheros firmware in the rootfs; the radio modules are loaded after
+   the live root is mounted.
+5. Enable OpenRC's `local` service so it runs
+   `/etc/local.d/c720-drivers.start` after switch-root.
+6. Run `mkinitfs` for the selected kernel and custom live-init script.
 7. Copy the complete rootfs package set into the ISO filesystem.
 
 The init script is non-fatal. Missing optional modules or firmware are logged
@@ -96,13 +99,15 @@ as loaded.
 
 ## ISO and boot requirements
 
-The final output will be `hybrid-c720.iso`, with GRUB files arranged for:
+The final output is `output/c720-os.iso`, with GRUB files arranged for:
 
 - Legacy BIOS using an El Torito or hybrid MBR boot path.
 - UEFI using a FAT EFI System Partition and `bootx64.efi`.
 - QEMU testing as both `-bios` and legacy BIOS.
 - Acer C720 testing through its MrChromebox firmware.
 
-The desktop target is Openbox with tint2 and PCManFM. The ISO build must
-retain `gcompat` for standard Linux binaries and enforce a 1024 MiB maximum
-image size.
+The desktop target is Openbox with the Xyvora GTK3 shell, an X-branded app
+drawer, automatic login, and no installer. Normal and safe-graphics GRUB
+entries both keep boot messages on the display console. The ISO build retains
+`gcompat` for standard Linux binaries and enforces the 1,000,000,000-byte
+image-size ceiling.
