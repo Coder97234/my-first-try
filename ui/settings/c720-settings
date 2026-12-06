@@ -1,0 +1,155 @@
+#!/usr/bin/env python3
+
+import os
+import subprocess
+
+import gi
+gi.require_version("Gtk", "3.0")
+from gi.repository import Gtk
+
+
+def run(args):
+    try:
+        return subprocess.run(args, text=True, stdout=subprocess.PIPE,
+                              stderr=subprocess.STDOUT, timeout=8).stdout.strip()
+    except (OSError, subprocess.TimeoutExpired) as error:
+        return str(error)
+
+
+def run_async(args):
+    subprocess.Popen(args)
+
+
+class Settings(Gtk.Window):
+    def __init__(self):
+        super().__init__(title="C720 Settings")
+        self.set_default_size(760, 560)
+        self.set_border_width(12)
+
+        notebook = Gtk.Notebook()
+        notebook.append_page(self.wifi_page(), Gtk.Label(label="Wi-Fi"))
+        notebook.append_page(self.bluetooth_page(), Gtk.Label(label="Bluetooth"))
+        notebook.append_page(self.display_page(), Gtk.Label(label="Display"))
+        notebook.append_page(self.sound_page(), Gtk.Label(label="Sound"))
+        notebook.append_page(self.info_page(), Gtk.Label(label="System"))
+        self.add(notebook)
+        self.connect("destroy", Gtk.main_quit)
+
+    def section(self, title):
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        box.set_margin_top(12)
+        box.set_margin_start(12)
+        box.set_margin_end(12)
+        box.pack_start(Gtk.Label(label="<b>{}</b>".format(title), use_markup=True),
+                       False, False, 0)
+        return box
+
+    def wifi_page(self):
+        box = self.section("Wi-Fi networks")
+        label = Gtk.Label(label=run(["nmcli", "device", "wifi", "list"]),
+                          xalign=0)
+        label.set_selectable(True)
+        box.pack_start(label, True, True, 0)
+        row = Gtk.Box(spacing=8)
+        ssid = Gtk.Entry()
+        ssid.set_placeholder_text("Network name")
+        password = Gtk.Entry()
+        password.set_placeholder_text("Password")
+        password.set_visibility(False)
+        connect = Gtk.Button(label="Connect")
+        connect.connect("clicked", lambda *_: run_async(
+            ["nmcli", "device", "wifi", "connect", ssid.get_text(),
+             "password", password.get_text()]
+        ))
+        row.pack_start(ssid, True, True, 0)
+        row.pack_start(password, True, True, 0)
+        row.pack_start(connect, False, False, 0)
+        box.pack_end(row, False, False, 0)
+        return box
+
+    def bluetooth_page(self):
+        box = self.section("Bluetooth")
+        label = Gtk.Label(label=run(["bluetoothctl", "devices"]),
+                          xalign=0)
+        label.set_selectable(True)
+        box.pack_start(label, True, True, 0)
+        row = Gtk.Box(spacing=8)
+        address = Gtk.Entry()
+        address.set_placeholder_text("Device MAC address")
+        pair = Gtk.Button(label="Pair")
+        pair.connect("clicked", lambda *_: run_async(
+            ["bluetoothctl", "pair", address.get_text()]
+        ))
+        connect = Gtk.Button(label="Connect")
+        connect.connect("clicked", lambda *_: run_async(
+            ["bluetoothctl", "connect", address.get_text()]
+        ))
+        row.pack_start(address, True, True, 0)
+        row.pack_start(pair, False, False, 0)
+        row.pack_start(connect, False, False, 0)
+        box.pack_end(row, False, False, 0)
+        return box
+
+    def display_page(self):
+        box = self.section("Display and brightness")
+        outputs = Gtk.Label(label=run(["xrandr", "--query"]), xalign=0)
+        outputs.set_selectable(True)
+        box.pack_start(outputs, True, True, 0)
+
+        brightness = Gtk.Scale.new_with_range(
+            Gtk.Orientation.HORIZONTAL, 1, 100, 1
+        )
+        brightness.set_hexpand(True)
+        try:
+            current = int(run(["brightnessctl", "-m"]).split(",")[3].rstrip("%"))
+        except (IndexError, ValueError):
+            current = 40
+        brightness.set_value(current)
+        brightness.connect("value-changed", lambda scale:
+                           run(["brightnessctl", "set",
+                                "{}%".format(int(scale.get_value()))]))
+
+        row = Gtk.Box(spacing=8)
+        row.pack_start(Gtk.Label(label="Brightness"), False, False, 0)
+        row.pack_start(brightness, True, True, 0)
+        box.pack_end(row, False, False, 0)
+        return box
+
+    def sound_page(self):
+        box = self.section("Sound")
+        label = Gtk.Label(label=run(["pactl", "list", "sinks"]),
+                          xalign=0)
+        label.set_selectable(True)
+        box.pack_start(label, True, True, 0)
+        volume = Gtk.Scale.new_with_range(
+            Gtk.Orientation.HORIZONTAL, 0, 150, 1
+        )
+        volume.set_hexpand(True)
+        volume.connect("value-changed", lambda scale:
+                       run(["pactl", "set-sink-volume", "@DEFAULT_SINK@",
+                            "{}%".format(int(scale.get_value()))]))
+        row = Gtk.Box(spacing=8)
+        row.pack_start(Gtk.Label(label="Volume"), False, False, 0)
+        row.pack_start(volume, True, True, 0)
+        box.pack_end(row, False, False, 0)
+        return box
+
+    def info_page(self):
+        box = self.section("Acer C720")
+        cpu = run(["sh", "-c", "grep -m1 'model name' /proc/cpuinfo"])
+        ram = run(["sh", "-c", "awk '/MemTotal/ {print $2 \" kB\"}' /proc/meminfo"])
+        storage = run(["df", "-h", "/"])
+        label = Gtk.Label(
+            label="CPU\n{}\n\nRAM\n{}\n\nStorage\n{}".format(cpu, ram, storage),
+            xalign=0,
+        )
+        label.set_selectable(True)
+        box.pack_start(label, True, True, 0)
+        return box
+
+
+if __name__ == "__main__":
+    window = Settings()
+    window.connect("destroy", Gtk.main_quit)
+    window.show_all()
+    Gtk.main()

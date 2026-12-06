@@ -1,0 +1,203 @@
+#!/usr/bin/env python3
+
+import subprocess
+import gi
+
+gi.require_version("Gtk", "3.0")
+from gi.repository import Gtk
+
+
+FEATURED = (
+    ("RustDesk", "com.rustdesk.RustDesk", "Remote desktop"),
+    ("Sober / Roblox", "org.vinegarhq.Sober", "Play Roblox through Sober"),
+)
+
+
+def run_flatpak(*args):
+    result = subprocess.run(
+        ["flatpak", *args],
+        text=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    return result.returncode, result.stdout, result.stderr
+
+
+def installed_ids():
+    code, output, _ = run_flatpak("list", "--app", "--columns=application")
+    if code != 0:
+        return set()
+    return {line.strip() for line in output.splitlines() if line.strip()}
+
+
+class AppStore(Gtk.Window):
+    def __init__(self):
+        super().__init__(title="C720 App Store")
+        self.set_default_size(760, 520)
+        self.set_border_width(12)
+
+        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        self.add(root)
+
+        search_row = Gtk.Box(spacing=8)
+        self.search = Gtk.Entry()
+        self.search.set_hexpand(True)
+        self.search.set_placeholder_text("Search Flathub")
+        search_button = Gtk.Button(label="Search")
+        search_button.connect("clicked", self.search_apps)
+        search_row.pack_start(self.search, True, True, 0)
+        search_row.pack_end(search_button, False, False, 0)
+        root.pack_start(search_row, False, False, 0)
+
+        self.status = Gtk.Label(label="")
+        self.status.set_xalign(0)
+        root.pack_start(self.status, False, False, 0)
+
+        notebook = Gtk.Notebook()
+        root.pack_start(notebook, True, True, 0)
+
+        featured_page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        for name, app_id, description in FEATURED:
+            featured_page.pack_start(
+                self.app_card(name, app_id, description),
+                False,
+                False,
+                0,
+            )
+        notebook.append_page(featured_page, Gtk.Label(label="Featured"))
+
+        self.results = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        results_scroll = Gtk.ScrolledWindow()
+        results_scroll.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
+        results_scroll.add(self.results)
+        notebook.append_page(results_scroll, Gtk.Label(label="Search"))
+
+        self.installed = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        installed_scroll = Gtk.ScrolledWindow()
+        installed_scroll.add(self.installed)
+        notebook.append_page(installed_scroll, Gtk.Label(label="Installed"))
+
+        footer = Gtk.Box(spacing=8)
+        refresh = Gtk.Button(label="Refresh")
+        refresh.connect("clicked", lambda *_: self.refresh_installed())
+        footer.pack_start(refresh, False, False, 0)
+        root.pack_end(footer, False, False, 0)
+
+        self.connect("destroy", Gtk.main_quit)
+        self.refresh_installed()
+
+    def app_card(self, name, app_id, description):
+        row = Gtk.Box(spacing=10)
+        text = Gtk.Label(label="<b>{}</b>\n{}\n<small>{}</small>".format(
+            name, description, app_id
+        ))
+        text.set_use_markup(True)
+        text.set_hexpand(True)
+        text.set_xalign(0)
+        row.pack_start(text, True, True, 0)
+
+        install = Gtk.Button(label="Install")
+        install.connect("clicked", lambda *_: self.install(app_id))
+        row.pack_start(install, False, False, 0)
+        launch = Gtk.Button(label="Launch")
+        launch.connect("clicked", lambda *_: self.launch(app_id))
+        row.pack_start(launch, False, False, 0)
+        return row
+
+    def search_apps(self, *_):
+        query = self.search.get_text().strip()
+        for child in self.results.get_children():
+            self.results.remove(child)
+        if not query:
+            self.status.set_text("Enter an app name.")
+            return
+
+        code, output, error = run_flatpak(
+            "search",
+            "--columns=application,name,description",
+            query,
+        )
+        if code != 0:
+            self.status.set_text(error.strip() or "Flathub search failed.")
+            return
+
+        lines = [line for line in output.splitlines() if line.strip()]
+        for line in lines[:30]:
+            fields = [field.strip() for field in line.split("\t")]
+            app_id = fields[0] if fields else ""
+            name = fields[1] if len(fields) > 1 else app_id
+            description = fields[2] if len(fields) > 2 else ""
+            if app_id:
+                self.results.pack_start(
+                    self.app_card(name, app_id, description),
+                    False,
+                    False,
+                    0,
+                )
+        self.results.show_all()
+        self.status.set_text("{} result(s).".format(len(lines)))
+
+    def refresh_installed(self, *_):
+        for child in self.installed.get_children():
+            self.installed.remove(child)
+        ids = sorted(installed_ids())
+        if not ids:
+            self.installed.pack_start(Gtk.Label(label="No Flatpak apps installed."), False, False, 0)
+        for app_id in ids:
+            row = Gtk.Box(spacing=8)
+            label = Gtk.Label(label=app_id)
+            label.set_hexpand(True)
+            label.set_xalign(0)
+            row.pack_start(label, True, True, 0)
+            launch = Gtk.Button(label="Launch")
+            launch.connect("clicked", lambda _button, value=app_id: self.launch(value))
+            remove = Gtk.Button(label="Uninstall")
+            remove.connect("clicked", lambda _button, value=app_id: self.uninstall(value))
+            row.pack_start(launch, False, False, 0)
+            row.pack_start(remove, False, False, 0)
+            self.installed.pack_start(row, False, False, 0)
+        self.installed.show_all()
+
+    def install(self, app_id):
+        code, _, error = run_flatpak(
+            "install",
+            "--noninteractive",
+            "--assumeyes",
+            "flathub",
+            app_id,
+        )
+        if code == 0:
+            self.status.set_text("{} installed.".format(app_id))
+            self.refresh_installed()
+        else:
+            self.status.set_text(error.strip() or "{} install failed.".format(app_id))
+
+    def uninstall(self, app_id):
+        code, _, error = run_flatpak(
+            "uninstall",
+            "--noninteractive",
+            "--assumeyes",
+            app_id,
+        )
+        if code == 0:
+            self.status.set_text("{} uninstalled.".format(app_id))
+            self.refresh_installed()
+        else:
+            self.status.set_text(error.strip() or "{} uninstall failed.".format(app_id))
+
+    def launch(self, app_id):
+        subprocess.Popen(["flatpak", "run", app_id])
+
+
+def main():
+    code, _, _ = run_flatpak("remote-add", "--if-not-exists", "flathub",
+                             "https://dl.flathub.org/repo/flathub.flatpakrepo")
+    if code != 0:
+        return
+    window = AppStore()
+    window.show_all()
+    Gtk.main()
+
+
+if __name__ == "__main__":
+    main()

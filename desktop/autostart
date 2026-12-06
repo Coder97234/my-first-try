@@ -1,0 +1,7 @@
+#!/bin/sh
+
+picom --config /etc/xdg/picom.conf &
+c720-desktop-shell &
+
+brightnessctl -s set 40% 2>/dev/null || true
+brightnessctl -d chromeos_keyboard_backlight -s set 40% 2>/dev/null || true

@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<openbox_config xmlns="http://openbox.org/3.4/rc"
+  xmlns:xi="http://www.w3.org/2001/XInclude">
+  <resistance><strength>10</strength><screen_edge_strength>20</screen_edge_strength></resistance>
+  <keyboard>
+    <keybind key="Super_L">
+      <action name="Execute"><execute>c720-desktop-shell --start</execute></action>
+    </keybind>
+    <keybind key="C-S-Escape">
+      <action name="Execute"><execute>c720-optimizer</execute></action>
+    </keybind>
+    <keybind key="Super-e">
+      <action name="Execute"><execute>pcmanfm</execute></action>
+    </keybind>
+    <keybind key="Super-t">
+      <action name="Execute"><execute>lxterminal</execute></action>
+    </keybind>
+    <keybind key="XF86PowerOff">
+      <action name="Execute"><execute>doas poweroff</execute></action>
+    </keybind>
+    <keybind key="XF86MonBrightnessUp">
+      <action name="Execute"><execute>brightnessctl set 10%+</execute></action>
+    </keybind>
+    <keybind key="XF86MonBrightnessDown">
+      <action name="Execute"><execute>brightnessctl set 10%-</execute></action>
+    </keybind>
+    <keybind key="XF86AudioRaiseVolume">
+      <action name="Execute"><execute>wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%+</execute></action>
+    </keybind>
+    <keybind key="XF86AudioLowerVolume">
+      <action name="Execute"><execute>wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-</execute></action>
+    </keybind>
+    <keybind key="XF86AudioMute">
+      <action name="Execute"><execute>wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle</execute></action>
+    </keybind>
+  </keyboard>
+  <applications/>
+</openbox_config>

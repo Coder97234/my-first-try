@@ -1,0 +1,137 @@
+schema: 1
+machine:
+  name: Acer C720 Chromebook
+  architecture: x86_64
+  firmware: MrChromebox UEFI/BIOS
+  kernel: linux-lts
+  size_limit_bytes: 1000000000
+  size_target_mib:
+    min: 650
+    max: 800
+  ram_target_mb: 512
+
+hardware_groups:
+  platform_touchpad:
+    modules:
+      - chromeos_laptop
+      - i2c_designware_core
+      - i2c_designware_platform
+      - cyapa
+      - elan_i2c
+    packages:
+      - kmod
+      - i2c-tools
+
+  wifi_bluetooth:
+    modules:
+      - ath9k
+      - ath9k_common
+      - ath9k_hw
+      - ath3k
+      - btusb
+    firmware_packages:
+      - linux-firmware
+    packages:
+      - iwd
+      - bluez
+
+  graphics_display:
+    modules:
+      - i915
+    packages:
+      - mesa-dri-gallium
+      - xf86-video-intel
+      - xf86-video-modesetting
+    runtime:
+      backlight_control: true
+      drm_backend: modesetting
+
+  audio:
+    modules:
+      - snd_hda_intel
+      - snd_hda_codec_realtek
+      - snd_hda_codec_hdmi
+    packages:
+      - alsa-utils
+      - pipewire
+      - pipewire-alsa
+      - wireplumber
+
+  storage_usb:
+    modules:
+      - ahci
+      - sd_mod
+      - xhci_pci
+      - ehci_pci
+      - usb_storage
+    packages:
+      - usbutils
+
+desktop:
+  name: Openbox + custom GTK3 shell
+  shell:
+    desktop_icons: pcmanfm
+    taskbar: ui/shell/c720-desktop-shell
+    start_menu: ui/shell/c720-desktop-shell
+    window_manager: openbox
+    clock: ui/shell/c720-desktop-shell
+    power_menu: ui/shell/c720-desktop-shell
+  size_target_mib:
+    min: 650
+    max: 800
+  packages:
+    - openbox
+    - mousepad
+    - picom
+    - feh
+    - xdotool
+    - xorg-server
+    - xinit
+    - xf86-input-libinput
+    - xf86-input-synaptics
+    - pcmanfm
+    - gvfs
+    - gvfs-mtp
+    - gvfs-smb
+    - udisks2
+    - lxterminal
+    - mousepad
+    - badwolf
+    - arandr
+    - brightnessctl
+    - pavucontrol
+    - networkmanager
+    - network-manager-applet
+    - bluez
+    - blueman
+    - dbus
+    - polkit
+    - fuse3
+    - flatpak
+    - xdg-desktop-portal-gtk
+    - py3-gobject3
+    - gtk+3.0
+    - zram-init
+
+compatibility:
+  packages:
+    - gcompat
+
+flatpak:
+  remote: Flathub
+  remote_url: https://dl.flathub.org/repo/flathub.flatpakrepo
+  kernel_modules:
+    - binder_linux
+  featured_apps:
+    - name: RustDesk
+      app_id: com.rustdesk.RustDesk
+    - name: Sober / Roblox
+      app_id: org.vinegarhq.Sober
+
+boot:
+  output: hybrid-c720.iso
+  firmware_modes:
+    - bios
+    - uefi
+  bootloader: grub
+  initramfs_module_loading: drivers/load-c720-drivers.sh

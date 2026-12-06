@@ -1,0 +1,8 @@
+[Desktop Entry]
+Name=C720 Settings
+Comment=Configure Wi-Fi, Bluetooth, display, sound, and system
+Exec=c720-settings
+Icon=preferences-system
+Terminal=false
+Type=Application
+Categories=Settings;System;

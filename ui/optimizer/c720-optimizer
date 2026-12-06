@@ -1,0 +1,570 @@
+#!/usr/bin/env python3
+
+import ipaddress
+import os
+import signal
+import shutil
+import subprocess
+import sys
+
+import gi
+
+gi.require_version("Gtk", "3.0")
+from gi.repository import GLib, Gtk
+
+
+def command(args, timeout=10):
+    try:
+        result = subprocess.run(
+            args,
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            timeout=timeout,
+            check=False,
+        )
+        return result.returncode, result.stdout.strip()
+    except (OSError, subprocess.TimeoutExpired) as error:
+        return 1, str(error)
+
+
+def cpu_governor():
+    try:
+        with open(
+            "/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor",
+            encoding="ascii",
+        ) as stream:
+            return stream.read().strip()
+    except OSError:
+        return ""
+
+
+def compositor_pids():
+    code, output = command(["pgrep", "-x", "picom"])
+    if code != 0:
+        return []
+    try:
+        return [int(value) for value in output.splitlines()]
+    except ValueError:
+        return []
+
+
+def stop_compositor():
+    try:
+        for pid in compositor_pids():
+            os.kill(pid, signal.SIGTERM)
+    except OSError as error:
+        return str(error)
+    return ""
+
+
+def available_governors():
+    try:
+        with open(
+            "/sys/devices/system/cpu/cpu0/cpufreq/scaling_available_governors",
+            encoding="ascii",
+        ) as stream:
+            return stream.read().split()
+    except OSError:
+        return []
+
+
+def network_profiles():
+    code, names = command(["nmcli", "-t", "-g", "NAME", "connection", "show"])
+    if code != 0:
+        return []
+    code, types = command(["nmcli", "-t", "-g", "TYPE", "connection", "show"])
+    if code != 0:
+        return []
+    return [
+        (name, kind)
+        for name, kind in zip(names.splitlines(), types.splitlines())
+        if name
+    ]
+
+
+def active_profiles():
+    code, output = command(
+        ["nmcli", "-t", "-g", "NAME", "connection", "show", "--active"]
+    )
+    return set(output.splitlines()) if code == 0 else set()
+
+
+def cpu_counters():
+    try:
+        with open("/proc/stat", encoding="ascii") as stream:
+            fields = stream.readline().split()[1:]
+        values = [int(value) for value in fields]
+        return sum(values), values[3] + (values[4] if len(values) > 4 else 0)
+    except (OSError, ValueError, IndexError):
+        return None
+
+
+class Optimizer(Gtk.Window):
+    def __init__(self):
+        super().__init__(title="C720 Performance Optimizer")
+        self.set_default_size(820, 600)
+        self.set_border_width(12)
+        self.original_governor = cpu_governor()
+        self.original_compositor = bool(compositor_pids())
+        self.previous_cpu = cpu_counters()
+        self.game_mode_enabled = False
+
+        pages = Gtk.Notebook()
+        pages.append_page(self.overview_page(), Gtk.Label(label="Overview"))
+        pages.append_page(self.gaming_page(), Gtk.Label(label="Gaming"))
+        pages.append_page(self.network_page(), Gtk.Label(label="Network"))
+        pages.append_page(self.tips_page(), Gtk.Label(label="Tips"))
+        self.add(pages)
+        self.connect("destroy", self.on_destroy)
+        GLib.timeout_add_seconds(2, self.refresh_overview)
+        self.refresh_overview()
+
+    def section(self, title):
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        box.set_margin_top(12)
+        box.set_margin_start(12)
+        box.set_margin_end(12)
+        heading = Gtk.Label(label="<b>{}</b>".format(title), use_markup=True)
+        heading.set_xalign(0)
+        box.pack_start(heading, False, False, 0)
+        return box
+
+    def status_label(self):
+        label = Gtk.Label(label="", xalign=0)
+        label.set_line_wrap(True)
+        return label
+
+    def overview_page(self):
+        box = self.section("Live system overview")
+        self.metrics = Gtk.Label(label="", xalign=0, yalign=0)
+        self.metrics.set_selectable(True)
+        self.metrics.set_line_wrap(True)
+        box.pack_start(self.metrics, True, True, 0)
+        refresh = Gtk.Button(label="Refresh now")
+        refresh.connect("clicked", lambda *_: self.refresh_overview())
+        box.pack_start(refresh, False, False, 0)
+        return box
+
+    def gaming_page(self):
+        box = self.section("Game mode and CPU performance")
+        description = Gtk.Label(
+            label=(
+                "Game mode disables desktop compositing and requests the "
+                "performance CPU governor when the hardware supports it. "
+                "Actual FPS depends on the game and hardware."
+            ),
+            xalign=0,
+        )
+        description.set_line_wrap(True)
+        box.pack_start(description, False, False, 0)
+
+        self.game_button = Gtk.Button(label="Enable Game Mode")
+        self.game_button.connect("clicked", self.toggle_game_mode)
+        box.pack_start(self.game_button, False, False, 0)
+
+        row = Gtk.Box(spacing=8)
+        row.pack_start(Gtk.Label(label="CPU governor"), False, False, 0)
+        self.governor_combo = Gtk.ComboBoxText()
+        for governor in available_governors():
+            self.governor_combo.append(governor, governor)
+        current = cpu_governor()
+        if current and current not in available_governors():
+            self.governor_combo.append(current, current)
+        if current:
+            self.governor_combo.set_active_id(current)
+        row.pack_start(self.governor_combo, False, False, 0)
+        apply_button = Gtk.Button(label="Apply")
+        apply_button.connect("clicked", self.apply_governor)
+        row.pack_start(apply_button, False, False, 0)
+        box.pack_start(row, False, False, 0)
+
+        self.gaming_status = self.status_label()
+        box.pack_start(self.gaming_status, False, False, 0)
+        reset = Gtk.Button(label="Reset gaming settings to defaults")
+        reset.connect("clicked", self.reset_gaming)
+        box.pack_start(reset, False, False, 0)
+        if not available_governors():
+            self.gaming_status.set_text(
+                "CPU governor controls are unavailable on this hardware."
+            )
+        return box
+
+    def network_page(self):
+        box = self.section("Network controls")
+        warning = Gtk.Label(
+            label=(
+                "Network changes may briefly interrupt connectivity. DHCP "
+                "renewal may change your local IP; it does not change your "
+                "public IP. A VPN must already be configured in NetworkManager."
+            ),
+            xalign=0,
+        )
+        warning.set_line_wrap(True)
+        box.pack_start(warning, False, False, 0)
+
+        self.profiles = network_profiles()
+        self.network_combo = Gtk.ComboBoxText()
+        self.network_profiles = [
+            (name, kind)
+            for name, kind in self.profiles
+            if kind in ("802-11-wireless", "802-3-ethernet")
+        ]
+        for name, _kind in self.network_profiles:
+            self.network_combo.append_text(name)
+        if self.network_profiles:
+            self.network_combo.set_active(0)
+        self.network_combo.connect("changed", self.load_dns)
+        box.pack_start(Gtk.Label(label="Network connection", xalign=0),
+                       False, False, 0)
+        box.pack_start(self.network_combo, False, False, 0)
+
+        dns_row = Gtk.Box(spacing=8)
+        self.dns_entry = Gtk.Entry()
+        self.dns_entry.set_placeholder_text("DNS servers, comma-separated")
+        dns_row.pack_start(self.dns_entry, True, True, 0)
+        apply_dns = Gtk.Button(label="Apply DNS")
+        apply_dns.connect("clicked", self.apply_dns)
+        dns_row.pack_start(apply_dns, False, False, 0)
+        box.pack_start(Gtk.Label(
+            label="Custom DNS (IPv4 and/or IPv6 addresses)", xalign=0
+        ), False, False, 0)
+        box.pack_start(dns_row, False, False, 0)
+        reset_dns = Gtk.Button(label="Reset DNS to automatic")
+        reset_dns.connect("clicked", self.reset_dns)
+        box.pack_start(reset_dns, False, False, 0)
+
+        renew_ip = Gtk.Button(label="Renew DHCP lease / refresh local IP")
+        renew_ip.connect("clicked", self.renew_ip)
+        box.pack_start(renew_ip, False, False, 0)
+
+        vpn_profiles = [
+            name for name, kind in self.profiles
+            if kind == "vpn"
+        ]
+        self.vpn_combo = Gtk.ComboBoxText()
+        for name in vpn_profiles:
+            self.vpn_combo.append_text(name)
+        active = active_profiles()
+        for index, name in enumerate(vpn_profiles):
+            if name in active:
+                self.vpn_combo.set_active(index)
+                break
+        if vpn_profiles and self.vpn_combo.get_active() == -1:
+            self.vpn_combo.set_active(0)
+        box.pack_start(Gtk.Label(label="Configured VPN profile", xalign=0),
+                       False, False, 0)
+        box.pack_start(self.vpn_combo, False, False, 0)
+        vpn_row = Gtk.Box(spacing=8)
+        connect_vpn = Gtk.Button(label="Connect VPN")
+        connect_vpn.connect("clicked", self.connect_vpn)
+        disconnect_vpn = Gtk.Button(label="Disconnect VPN")
+        disconnect_vpn.connect("clicked", self.disconnect_vpn)
+        vpn_row.pack_start(connect_vpn, False, False, 0)
+        vpn_row.pack_start(disconnect_vpn, False, False, 0)
+        box.pack_start(vpn_row, False, False, 0)
+        if not vpn_profiles:
+            note = Gtk.Label(
+                label="No VPN profiles are configured in NetworkManager.",
+                xalign=0,
+            )
+            box.pack_start(note, False, False, 0)
+
+        self.network_status = self.status_label()
+        box.pack_start(self.network_status, False, False, 0)
+        return box
+
+    def tips_page(self):
+        box = self.section("More ways to improve responsiveness")
+        tips = Gtk.Label(
+            label=(
+                "• Close unused browser tabs and background applications.\n"
+                "• Keep games at a resolution and detail level the C720 can "
+                "handle.\n"
+                "• Connect the charger for sustained performance.\n"
+                "• Use a nearby Wi-Fi access point or wired network for "
+                "lower latency.\n"
+                "• This tool does not overclock hardware or promise a "
+                "specific FPS increase."
+            ),
+            xalign=0,
+            yalign=0,
+        )
+        tips.set_line_wrap(True)
+        box.pack_start(tips, True, True, 0)
+        return box
+
+    def refresh_overview(self, *_):
+        cpu = cpu_counters()
+        cpu_text = "Unavailable"
+        if cpu and self.previous_cpu:
+            total_delta = cpu[0] - self.previous_cpu[0]
+            idle_delta = cpu[1] - self.previous_cpu[1]
+            if total_delta > 0:
+                cpu_text = "{:.0f}%".format(
+                    max(0, min(100, 100 * (total_delta - idle_delta) / total_delta))
+                )
+        self.previous_cpu = cpu
+
+        memory = {}
+        try:
+            with open("/proc/meminfo", encoding="ascii") as stream:
+                for line in stream:
+                    key, value = line.split(":", 1)
+                    memory[key] = int(value.strip().split()[0]) * 1024
+        except (OSError, ValueError, IndexError):
+            pass
+        total_memory = memory.get("MemTotal", 0)
+        available_memory = memory.get("MemAvailable", 0)
+        if total_memory:
+            used_memory = total_memory - available_memory
+            memory_text = "{:.0f}% ({:.0f} / {:.0f} MiB)".format(
+                100 * used_memory / total_memory,
+                used_memory / 1048576,
+                total_memory / 1048576,
+            )
+        else:
+            memory_text = "Unavailable"
+
+        try:
+            disk = shutil.disk_usage("/")
+            disk_text = "{:.0f}% used ({:.0f} / {:.0f} GiB)".format(
+                100 * disk.used / disk.total,
+                disk.used / 1073741824,
+                disk.total / 1073741824,
+            )
+        except OSError:
+            disk_text = "Unavailable"
+
+        code, network = command(["nmcli", "-t", "-f", "DEVICE,STATE",
+                                 "device", "status"])
+        network_text = network.replace(":", " — ") if code == 0 else "Unavailable"
+        governor = cpu_governor() or "Not exposed"
+        self.metrics.set_text(
+            "CPU usage: {}\nCPU governor: {}\nMemory: {}\nRoot storage: {}\n"
+            "Network devices:\n{}".format(
+                cpu_text, governor, memory_text, disk_text, network_text
+            )
+        )
+        return True
+
+    def set_governor(self, governor):
+        code, output = command(
+            ["doas", "/usr/local/sbin/c720-optimizer-admin",
+             "set-governor", governor]
+        )
+        if code != 0:
+            self.gaming_status.set_text(
+                output or "Could not change the CPU governor."
+            )
+            return False
+        self.refresh_overview()
+        return True
+
+    def apply_governor(self, *_):
+        governor = self.governor_combo.get_active_text()
+        if not governor:
+            self.gaming_status.set_text("Select a CPU governor first.")
+        elif self.set_governor(governor):
+            self.gaming_status.set_text("CPU governor set to {}.".format(governor))
+
+    def toggle_game_mode(self, *_):
+        if self.game_mode_enabled:
+            self.reset_gaming()
+            return
+        if "performance" in available_governors():
+            if not self.set_governor("performance"):
+                return
+        error = stop_compositor() if self.original_compositor else ""
+        if error:
+            self.gaming_status.set_text(
+                "Could not disable desktop compositing: {}".format(error)
+            )
+            if self.original_governor:
+                self.set_governor(self.original_governor)
+            return
+        self.game_mode_enabled = True
+        self.game_button.set_label("Disable Game Mode")
+        self.gaming_status.set_text(
+            "Game mode is on. The desktop compositor is disabled."
+        )
+
+    def restore_compositor(self):
+        running = bool(compositor_pids())
+        if self.original_compositor and not running:
+            try:
+                subprocess.Popen(
+                    ["picom", "--config", "/etc/xdg/picom.conf"],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )
+            except OSError as error:
+                self.gaming_status.set_text(
+                    "Could not restore desktop compositing: {}".format(error)
+                )
+        elif not self.original_compositor and running:
+            error = stop_compositor()
+            if error:
+                self.gaming_status.set_text(
+                    "Could not disable desktop compositing: {}".format(error)
+                )
+
+    def reset_gaming(self, *_):
+        restored = True
+        if self.original_governor:
+            restored = self.set_governor(self.original_governor)
+        self.restore_compositor()
+        self.game_mode_enabled = False
+        self.game_button.set_label("Enable Game Mode")
+        if restored:
+            self.gaming_status.set_text(
+                "Gaming settings restored to startup defaults."
+            )
+
+    def selected_network(self):
+        index = self.network_combo.get_active()
+        if index < 0 or index >= len(self.network_profiles):
+            self.network_status.set_text("Select a network connection first.")
+            return None
+        return self.network_profiles[index][0]
+
+    def load_dns(self, *_):
+        name = self.selected_network()
+        if not name:
+            return
+        code, dns = command(["nmcli", "-g", "ipv4.dns",
+                             "connection", "show", "id", name])
+        if code == 0:
+            self.dns_entry.set_text(", ".join(dns.split()))
+
+    def confirm_network_change(self, message):
+        dialog = Gtk.MessageDialog(
+            transient_for=self,
+            flags=Gtk.DialogFlags.MODAL,
+            message_type=Gtk.MessageType.WARNING,
+            buttons=Gtk.ButtonsType.CANCEL,
+            text=message,
+        )
+        dialog.add_button("Continue", Gtk.ResponseType.OK)
+        response = dialog.run()
+        dialog.destroy()
+        return response == Gtk.ResponseType.OK
+
+    def apply_dns(self, *_):
+        name = self.selected_network()
+        if not name:
+            return
+        raw_servers = self.dns_entry.get_text().replace(",", " ").split()
+        try:
+            servers = [str(ipaddress.ip_address(value)) for value in raw_servers]
+        except ValueError as error:
+            self.network_status.set_text("Invalid DNS address: {}".format(error))
+            return
+        if not servers:
+            self.network_status.set_text("Enter at least one DNS server address.")
+            return
+        if not self.confirm_network_change(
+            "Apply custom DNS and reconnect this network connection?"
+        ):
+            return
+
+        ipv4 = [address for address in servers
+                if ipaddress.ip_address(address).version == 4]
+        ipv6 = [address for address in servers
+                if ipaddress.ip_address(address).version == 6]
+        code, output = command([
+            "nmcli", "connection", "modify", "id", name,
+            "ipv4.ignore-auto-dns", "yes",
+            "ipv4.dns", ",".join(ipv4),
+            "ipv6.ignore-auto-dns", "yes",
+            "ipv6.dns", ",".join(ipv6),
+        ])
+        if code == 0:
+            code, output = command(
+                ["nmcli", "connection", "up", "id", name], timeout=30
+            )
+        self.network_status.set_text(
+            output or ("Custom DNS applied." if code == 0
+                       else "Could not apply custom DNS.")
+        )
+
+    def reset_dns(self, *_):
+        name = self.selected_network()
+        if not name or not self.confirm_network_change(
+            "Reset this connection to automatic DNS and reconnect?"
+        ):
+            return
+        code, output = command([
+            "nmcli", "connection", "modify", "id", name,
+            "ipv4.ignore-auto-dns", "no", "ipv4.dns", "",
+            "ipv6.ignore-auto-dns", "no", "ipv6.dns", "",
+        ])
+        if code == 0:
+            code, output = command(
+                ["nmcli", "connection", "up", "id", name], timeout=30
+            )
+        self.network_status.set_text(
+            output or ("DNS restored to automatic." if code == 0
+                       else "Could not reset DNS.")
+        )
+
+    def renew_ip(self, *_):
+        name = self.selected_network()
+        if not name or not self.confirm_network_change(
+            "Renew this connection's DHCP lease? Connectivity will pause. "
+            "This may change the local IP address, not your public IP."
+        ):
+            return
+        code, output = command(["nmcli", "connection", "down", "id", name])
+        if code == 0:
+            code, output = command(
+                ["nmcli", "connection", "up", "id", name], timeout=30
+            )
+        self.network_status.set_text(
+            output or ("DHCP lease renewed." if code == 0
+                       else "Could not renew the DHCP lease.")
+        )
+
+    def connect_vpn(self, *_):
+        name = self.vpn_combo.get_active_text()
+        if not name:
+            self.network_status.set_text(
+                "Configure a VPN profile in NetworkManager first."
+            )
+            return
+        code, output = command(
+            ["nmcli", "connection", "up", "id", name], timeout=30
+        )
+        self.network_status.set_text(
+            output or ("VPN connected." if code == 0 else "Could not connect VPN.")
+        )
+
+    def disconnect_vpn(self, *_):
+        active = active_profiles()
+        vpn_names = [
+            name for name, kind in self.profiles
+            if kind == "vpn" and name in active
+        ]
+        if not vpn_names:
+            self.network_status.set_text("No VPN connection is active.")
+            return
+        failures = []
+        for name in vpn_names:
+            code, output = command(["nmcli", "connection", "down", "id", name])
+            if code != 0:
+                failures.append(output or "Could not disconnect {}.".format(name))
+        self.network_status.set_text(
+            "\n".join(failures) if failures else "VPN disconnected."
+        )
+
+    def on_destroy(self, *_):
+        if self.game_mode_enabled:
+            self.reset_gaming()
+        Gtk.main_quit()
+
+
+if __name__ == "__main__":
+    Gtk.init(sys.argv)
+    window = Optimizer()
+    window.show_all()
+    Gtk.main()

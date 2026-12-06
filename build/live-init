@@ -1,0 +1,80 @@
+#!/bin/busybox sh
+
+PATH=/sbin:/bin:/usr/sbin:/usr/bin
+export PATH
+BB=/bin/busybox
+
+mount() {
+    "$BB" mount "$@"
+}
+
+umount() {
+    "$BB" umount "$@"
+}
+
+mkdir() {
+    "$BB" mkdir "$@"
+}
+
+sleep() {
+    "$BB" sleep "$@"
+}
+
+fail() {
+    echo "C720 live boot: $*" >/dev/console
+    exec /bin/busybox sh
+}
+
+echo "C720 live boot: initializing devices" >/dev/console
+mount -t devtmpfs devtmpfs /dev 2>/dev/null || true
+mount -t proc proc /proc 2>/dev/null || true
+mount -t sysfs sysfs /sys 2>/dev/null || true
+mount -t tmpfs -o mode=755 tmpfs /run 2>/dev/null || true
+"$BB" mdev -s 2>/dev/null || true
+
+for module in ahci ata_piix sd_mod sr_mod cdrom isofs usb_storage \
+    xhci_pci ehci_pci loop squashfs overlay; do
+    /sbin/modprobe "$module" 2>/dev/null || true
+done
+"$BB" mdev -s 2>/dev/null || true
+
+mkdir -p /run /run/c720-iso /run/c720-lower /run/c720-upper \
+    /run/c720-upper/upper /run/c720-upper/work /newroot
+
+iso_found=
+attempt=0
+while [ "$attempt" -lt 45 ] && [ -z "$iso_found" ]; do
+    for device in /dev/sr* /dev/sd* /dev/vd* /dev/nvme*n* \
+        /dev/nvme*n*p* /dev/mmcblk* /dev/mmcblk*p*; do
+        [ -b "$device" ] || continue
+        if mount -t iso9660 -o ro "$device" /run/c720-iso 2>/dev/null; then
+            if [ -f /run/c720-iso/live/rootfs.squashfs ]; then
+                iso_found=yes
+                break
+            fi
+            umount /run/c720-iso
+        fi
+    done
+    [ -n "$iso_found" ] || sleep 1
+    attempt=$((attempt + 1))
+done
+
+[ -n "$iso_found" ] || fail "could not find the boot media"
+echo "C720 live boot: mounting read-only system" >/dev/console
+
+mount -t squashfs -o loop,ro /run/c720-iso/live/rootfs.squashfs \
+    /run/c720-lower || fail "could not mount the compressed root filesystem"
+mount -t tmpfs -o mode=755,size=40% tmpfs /run/c720-upper ||
+    fail "could not create the writable overlay"
+mkdir -p /run/c720-upper/upper /run/c720-upper/work
+mount -t overlay overlay -o \
+    lowerdir=/run/c720-lower,upperdir=/run/c720-upper/upper,workdir=/run/c720-upper/work \
+    /newroot || fail "could not create the writable root overlay"
+
+mkdir -p /newroot/dev /newroot/proc /newroot/sys /newroot/run
+mount -o move /dev /newroot/dev
+mount -o move /proc /newroot/proc
+mount -o move /sys /newroot/sys
+mount -o move /run /newroot/run
+
+exec "$BB" switch_root /newroot /sbin/init

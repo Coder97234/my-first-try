@@ -1,0 +1,8 @@
+[Desktop Entry]
+Name=C720 App Store
+Comment=Install apps from Flathub
+Exec=c720-app-store
+Icon=software-store
+Terminal=false
+Type=Application
+Categories=System;PackageManager;

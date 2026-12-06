@@ -1,0 +1,38 @@
+#!/bin/sh
+set -eu
+
+if [ "$#" -ne 2 ] || [ "$1" != "set-governor" ]; then
+    echo "Usage: c720-optimizer-admin set-governor GOVERNOR" >&2
+    exit 2
+fi
+
+governor=$2
+case "$governor" in
+    performance|powersave|schedutil|ondemand|conservative) ;;
+    *)
+        echo "Unsupported CPU governor name." >&2
+        exit 2
+        ;;
+esac
+
+found=0
+for governor_file in /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor; do
+    [ -e "$governor_file" ] || continue
+    found=1
+    available_file=${governor_file%scaling_governor}scaling_available_governors
+    if [ ! -r "$available_file" ] ||
+        ! grep -qw -- "$governor" "$available_file"; then
+        echo "Governor '$governor' is not available on this CPU." >&2
+        exit 1
+    fi
+done
+
+if [ "$found" -eq 0 ]; then
+    echo "This system does not expose a configurable CPU governor." >&2
+    exit 1
+fi
+
+for governor_file in /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor; do
+    [ -e "$governor_file" ] || continue
+    printf '%s\n' "$governor" > "$governor_file"
+done
