@@ -14,6 +14,5 @@ mtools
 openssl-dev
 perl
 python3
-qemu-system-x86_64
 squashfs-tools
 xorriso

@@ -1,0 +1,76 @@
+#!/bin/sh
+set -eu
+
+# C720 S3 suspend wrapper.
+#
+# The shell that writes to /sys/power/state is frozen while the machine
+# suspends and resumes afterwards, so the post hooks below run after wake.
+# This is the only reliable place on OpenRC to rebind devices after resume.
+
+STATE_FILE=/run/c720-suspend.bind
+DRIVERS="ehci-pci snd_hda_intel"
+
+log() {
+    logger -t c720-suspend "$*" 2>/dev/null || true
+}
+
+unbind_driver() {
+    driver=$1
+    for device in /sys/bus/pci/drivers/"$driver"/0000:*; do
+        [ -e "$device" ] || continue
+        id=${device##*/}
+        if printf '%s\n' "$id" > "/sys/bus/pci/drivers/$driver/unbind" 2>/dev/null; then
+            printf '%s %s\n' "$driver" "$id" >> "$STATE_FILE"
+            log "unbound $driver $id"
+        fi
+    done
+}
+
+bind_driver() {
+    driver=$1
+    id=$2
+    printf '%s\n' "$id" > "/sys/bus/pci/drivers/$driver/bind" 2>/dev/null || true
+    log "bound $driver $id"
+}
+
+if [ "$#" -ne 1 ] || [ "$1" != suspend ]; then
+    echo "Usage: c720-suspend suspend" >&2
+    exit 2
+fi
+
+if ! grep -qw mem /sys/power/state; then
+    echo "Suspend-to-RAM is not available on this boot." >&2
+    exit 1
+fi
+
+rm -f "$STATE_FILE"
+
+# The C720 lid presses the cyapa touchpad when it closes; the EHCI controller
+# also interferes with the suspend cycle on SeaBIOS machines. Unbind both
+# before S3 and rebind them after resume. Both steps are non-fatal.
+for driver in $DRIVERS; do
+    [ -d "/sys/bus/pci/drivers/$driver" ] || continue
+    unbind_driver "$driver"
+done
+
+# Disable every wakeup source except the lid so a closed lid cannot instantly
+# wake the machine.
+if [ -r /proc/acpi/wakeup ]; then
+    for name in $(awk '$3 == "*enabled" {print $1}' /proc/acpi/wakeup); do
+        [ "$name" = LID0 ] && continue
+        printf '%s\n' "$name" > /proc/acpi/wakeup 2>/dev/null || true
+    done
+fi
+
+sync
+log "entering S3"
+printf 'mem\n' > /sys/power/state
+log "resumed from S3"
+
+if [ -f "$STATE_FILE" ]; then
+    while read -r driver id; do
+        [ -n "$driver" ] && [ -n "$id" ] || continue
+        bind_driver "$driver" "$id"
+    done < "$STATE_FILE"
+    rm -f "$STATE_FILE"
+fi

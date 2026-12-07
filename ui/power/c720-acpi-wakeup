@@ -1,0 +1,17 @@
+#!/bin/sh
+# Disable ACPI wakeup sources other than the lid at boot.
+#
+# On the C720 the top of the screen presses the cyapa touchpad when the lid is
+# closed, so an enabled TPAD wakeup source instantly wakes the machine from S3.
+# Run from /etc/local.d/c720-acpi.start (OpenRC local service).
+
+if [ ! -r /proc/acpi/wakeup ]; then
+    exit 0
+fi
+
+for name in $(awk '$3 == "*enabled" {print $1}' /proc/acpi/wakeup); do
+    [ "$name" = LID0 ] && continue
+    printf '%s\n' "$name" > /proc/acpi/wakeup 2>/dev/null || true
+done
+
+exit 0

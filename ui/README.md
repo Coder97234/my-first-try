@@ -25,7 +25,10 @@ installer.
 - `xorg/40-cyapa-touchpad.conf`: libinput tap, natural-scroll, and typing
   suppression settings; libinput applies palm rejection automatically where
   the touchpad reports the necessary contact data.
-- `power/`: TLP, zram, suspend action, and ACPI lid-close support.
+- `modprobe/c720-ath9k.conf`: AR9462 Bluetooth coexistence and power options.
+- `modprobe/c720-alsa.conf`: C720 ALC283 analog-output and internal-mic options.
+- `power/`: TLP, zram, the `c720-suspend` S3 wrapper, ACPI wakeup filtering,
+  suspend action, and lid-close support.
 - `picom.conf`: conservative XRender compositing settings for hardware and
   virtual VGA.
 

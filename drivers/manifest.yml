@@ -14,6 +14,7 @@ build:
   alpine_release: v3.23
   rootfs_packages: build/packages-rootfs.txt
   builder_packages: build/packages-build.txt
+  firmware_guide: docs/FIRMWARE.md
   outputs:
     - output/c720-os.iso
     - output/c720-os.img
@@ -27,6 +28,10 @@ hardware:
     firmware_packages:
       - linux-firmware-ar3k
       - linux-firmware-other
+    module_options: ui/modprobe/c720-ath9k.conf
+    module_parameters:
+      - btcoex_enable=1
+      - ps_enable=0
   bluetooth:
     device: Qualcomm Atheros AR3012
     modules:
@@ -36,6 +41,18 @@ hardware:
       - /lib/firmware/ath3k-1.fw.zst
       - /lib/firmware/ar3k/
     manager: BlueZ with Blueman
+  audio:
+    device: Realtek ALC283 (HDA Intel)
+    modules:
+      - snd_hda_intel
+      - snd_hda_codec_realtek
+      - snd_hda_codec_hdmi
+    server: PipeWire with WirePlumber and pipewire-pulse
+    volume_control: pavucontrol and wpctl
+    module_options: ui/modprobe/c720-alsa.conf
+    module_parameters:
+      - index=1
+      - model=,alc283-chrome
   touchpad:
     device: Cypress cyapa
     modules:
@@ -73,7 +90,14 @@ hardware:
     manager: TLP
     lid_event: ui/power/lid
     lid_handler: ui/power/lid-handler
-    suspend_method: ACPI mem state
+    suspend_wrapper: ui/power/c720-suspend
+    wakeup_setup: ui/power/c720-acpi-wakeup
+    suspend_method: ACPI S3 (mem)
+    kernel_parameters:
+      - mem_sleep_default=deep
+    notes:
+      - Unbinds ehci-pci and snd_hda_intel before S3 and rebinds them after resume.
+      - Disables ACPI wakeup sources other than LID0 so the closed lid cannot instantly wake the machine.
   zram:
     service: zram-init
     size_mib: 1024
