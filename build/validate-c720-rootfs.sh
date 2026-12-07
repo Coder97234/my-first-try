@@ -1,6 +1,9 @@
 #!/bin/sh
 set -eu
 
+SRC_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+REPO_ROOT=$(CDPATH= cd -- "$SRC_DIR/.." && pwd)
+
 ROOTFS=${1:-output/rootfs}
 ARCH=${2:-}
 if [ -z "$ARCH" ] && [ -f "$ROOTFS/etc/apk/arch" ]; then
@@ -31,8 +34,8 @@ fi
 ROOTFS_KB=$(du -sk "$ROOTFS" | awk '{print $1}')
 ROOTFS_BYTES=$((ROOTFS_KB * 1024))
 ROOTFS_MIB=$((ROOTFS_BYTES / 1048576))
-DRIVERS_KB=$(du -sk drivers 2>/dev/null | awk '{print $1}')
-UI_KB=$(du -sk ui 2>/dev/null | awk '{print $1}')
+DRIVERS_KB=$(du -sk "$REPO_ROOT/drivers" 2>/dev/null | awk '{print $1}')
+UI_KB=$(du -sk "$REPO_ROOT/ui" 2>/dev/null | awk '{print $1}')
 DRIVERS_BYTES=$((DRIVERS_KB * 1024))
 UI_BYTES=$((UI_KB * 1024))
 TOTAL_BYTES=$((ROOTFS_BYTES + DRIVERS_BYTES + UI_BYTES))
@@ -85,6 +88,7 @@ required_files="
 /usr/local/bin/c720-keyboard-map
 /usr/local/sbin/c720-optimizer-admin
 /usr/local/sbin/c720-power-action
+/usr/local/sbin/c720-suspend
 /usr/local/sbin/xyvora-installer
 /usr/share/applications/c720-app-store.desktop
 /usr/share/applications/c720-settings.desktop
@@ -103,6 +107,9 @@ required_files="
 /etc/acpi/events/lid
 /etc/acpi/lid-handler
 /etc/X11/xorg.conf.d/40-cyapa-touchpad.conf
+/etc/modprobe.d/c720-ath9k.conf
+/etc/modprobe.d/c720-alsa.conf
+/etc/local.d/c720-acpi.start
 /etc/flatpak/remotes.d/flathub.flatpakrepo
 /var/lib/flatpak/repo/config
 /etc/modules
@@ -138,6 +145,8 @@ for program in \
     "$ROOTFS/usr/local/bin/c720-settings" \
     "$ROOTFS/usr/local/bin/c720-optimizer" \
     "$ROOTFS/usr/local/bin/c720-app-store" \
+    "$ROOTFS/usr/local/sbin/c720-suspend" \
+    "$ROOTFS/usr/local/sbin/c720-power-action" \
     "$ROOTFS/sbin/agetty"; do
     if [ ! -x "$program" ]; then
         echo "ERROR: required program is not executable: $program" >&2
@@ -151,13 +160,27 @@ for service in dbus iwd networkmanager bluetooth zram-init acpid tlp local; do
     fi
 done
 
+if ! grep -Fq 'btcoex_enable=1' "$ROOTFS/etc/modprobe.d/c720-ath9k.conf" ||
+    ! grep -Fq 'ps_enable=0' "$ROOTFS/etc/modprobe.d/c720-ath9k.conf"; then
+    echo "ERROR: ath9k coexistence/power options are missing" >&2
+    exit 7
+fi
+if ! grep -Fq 'alc283-chrome' "$ROOTFS/etc/modprobe.d/c720-alsa.conf"; then
+    echo "ERROR: C720 ALSA board model is missing" >&2
+    exit 7
+fi
+if ! grep -Fq 'c720-suspend' "$ROOTFS/etc/acpi/lid-handler"; then
+    echo "ERROR: the lid handler does not use the C720 suspend wrapper" >&2
+    exit 7
+fi
+
 WALLPAPER_DIR="$ROOTFS/usr/share/backgrounds/xyvora"
 WALLPAPER_COUNT=$(find "$WALLPAPER_DIR" -maxdepth 1 -type f -name '*.ppm' | wc -l)
 WALLPAPER_BYTES=$(find "$WALLPAPER_DIR" -maxdepth 1 -type f -name '*.ppm' \
     -exec wc -c {} + | awk '$2 != "total" { total += $1 } END { print total + 0 }')
 if [ "$WALLPAPER_COUNT" -lt 5 ] || [ "$WALLPAPER_BYTES" -ge 5000000 ]; then
     echo "ERROR: wallpapers must include at least five files totaling under 5 MB" >&2
-    exit 7
+    exit 8
 fi
 INITRAMFS_BYTES=$(wc -c < "$ROOTFS/boot/initramfs-lts")
 if [ "$INITRAMFS_BYTES" -ge 50000000 ]; then
@@ -169,7 +192,7 @@ if ! grep -q '^num_devices=1$' "$ROOTFS/etc/conf.d/zram-init" ||
     ! grep -q '^type0=swap$' "$ROOTFS/etc/conf.d/zram-init" ||
     ! grep -q '^size0=1024$' "$ROOTFS/etc/conf.d/zram-init"; then
     echo "ERROR: zram-init is not configured for the default 1 GiB zram swap" >&2
-    exit 8
+    exit 9
 fi
 if ! grep -Fq '[remote "flathub"]' "$ROOTFS/var/lib/flatpak/repo/config" ||
     ! grep -Fq 'url=https://dl.flathub.org/repo/' \
@@ -182,7 +205,7 @@ for firmware in \
     "$ROOTFS/lib/firmware/ar3k/AthrBT_0x01020001.dfu.zst"; do
     if [ ! -s "$firmware" ]; then
         echo "ERROR: required AR3012 Bluetooth firmware is missing: $firmware" >&2
-        exit 9
+        exit 12
     fi
 done
 

@@ -5,11 +5,6 @@ event=$(printf '%s' "$*" | tr '[:upper:]' '[:lower:]')
 case "$event" in
     *lid*close*)
         sleep 1
-        if grep -qw mem /sys/power/state; then
-            sync
-            printf 'mem\n' > /sys/power/state
-        else
-            logger -t xyvora-power "Suspend-to-RAM is not available"
-        fi
+        exec /usr/local/sbin/c720-suspend suspend
         ;;
 esac

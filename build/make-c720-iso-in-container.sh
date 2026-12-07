@@ -1,16 +1,19 @@
 #!/bin/sh
 set -eu
 
+SRC_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+REPO_ROOT=$(CDPATH= cd -- "$SRC_DIR/.." && pwd)
+
 ARCH=${1:-x86_64}
 case "$ARCH" in
     x86_64)
-        ROOTFS=/workspace/output/rootfs
-        ISO_ROOT=/workspace/output/iso-root
+        ROOTFS=$REPO_ROOT/output/rootfs
+        ISO_ROOT=$REPO_ROOT/output/iso-root
         IMAGE_NAME=c720-os
         ;;
     x86)
-        ROOTFS=/workspace/output/rootfs-x86
-        ISO_ROOT=/workspace/output/iso-root-x86
+        ROOTFS=$REPO_ROOT/output/rootfs-x86
+        ISO_ROOT=$REPO_ROOT/output/iso-root-x86
         IMAGE_NAME=xyvora-x86
         ;;
     *)
@@ -18,8 +21,8 @@ case "$ARCH" in
         exit 2
         ;;
 esac
-ISO_FILE="/workspace/output/$IMAGE_NAME.iso"
-IMG_FILE="/workspace/output/$IMAGE_NAME.img"
+ISO_FILE="$REPO_ROOT/output/$IMAGE_NAME.iso"
+IMG_FILE="$REPO_ROOT/output/$IMAGE_NAME.img"
 KERNEL_VERSION=
 for module_dir in "$ROOTFS"/lib/modules/*; do
     [ -d "$module_dir" ] && KERNEL_VERSION=${module_dir##*/}
@@ -34,8 +37,8 @@ if [ -z "$KERNEL_VERSION" ]; then
     exit 1
 fi
 
-/workspace/build/configure-live-rootfs.sh "$ROOTFS" "$ARCH"
-/workspace/build/validate-c720-rootfs.sh "$ROOTFS" "$ARCH"
+"$SRC_DIR/configure-live-rootfs.sh" "$ROOTFS" "$ARCH"
+"$SRC_DIR/validate-c720-rootfs.sh" "$ROOTFS" "$ARCH"
 
 rm -rf "$ISO_ROOT"
 mkdir -p "$ISO_ROOT/boot/grub" "$ISO_ROOT/live"
@@ -43,7 +46,7 @@ cp "$ROOTFS/boot/vmlinuz-lts" "$ISO_ROOT/boot/vmlinuz-lts"
 
 mkinitfs -b "$ROOTFS" \
     -F "base ata cdrom scsi usb squashfs virtio nvme mmc" \
-    -i /workspace/build/live-init \
+    -i "$SRC_DIR/live-init" \
     -o "$ISO_ROOT/boot/initramfs-c720" \
     "$KERNEL_VERSION"
 
@@ -89,6 +92,7 @@ if ! grep -q 'label XYVORA' "$ISO_ROOT/boot/grub/grub.cfg" ||
     ! grep -q '^set gfxpayload=text$' "$ISO_ROOT/boot/grub/grub.cfg" ||
     ! grep -q 'console=tty0' "$ISO_ROOT/boot/grub/grub.cfg" ||
     ! grep -q 'xyvora.debug=1' "$ISO_ROOT/boot/grub/grub.cfg" ||
+    ! grep -q 'mem_sleep_default=deep' "$ISO_ROOT/boot/grub/grub.cfg" ||
     grep -q 'console=ttyS0' "$ISO_ROOT/boot/grub/grub.cfg"; then
     echo "ERROR: GRUB is not configured for the Xyvora display console" >&2
     exit 1

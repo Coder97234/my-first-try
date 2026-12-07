@@ -5,6 +5,13 @@ other x86_64 PCs. The live user is logged in automatically, sees a brief purple
 **Xyvora** splash, then lands on the desktop. An installer on the live image
 can copy the system to internal storage.
 
+## Distribution choice
+
+Alpine Linux 3.23 (musl, OpenRC) is used because its small base and repositories
+fit the strict 1 GB uncompressed-rootfs limit with the required desktop,
+network, audio, Flatpak, and Chromebook hardware support. The measured rootfs is
+966,799,360 bytes, and the estimated idle desktop is about 420 MiB of RAM.
+
 ## Desktop
 
 - Bottom taskbar with an **X** app-drawer button, pinned apps, system controls,
@@ -53,6 +60,20 @@ commands.
 The rootfs validator enforces the strict 1,000,000,000-byte ceiling and checks
 the wallpaper and hardware requirements. Build, hardware setup, installation,
 resource budgets, and tests are documented in [build/README.md](build/README.md).
+Firmware flashing and boot steps are in [docs/FIRMWARE.md](docs/FIRMWARE.md).
+
+## Directory tree
+
+```
+.
+├── Makefile
+├── build/          # rootfs assembly, ISO build, validation, installer, wallpapers
+├── desktop/        # Openbox autostart, rc.xml, menu.xml, application launchers
+├── docs/           # FIRMWARE.md
+├── drivers/        # C720 module manifest, probe script, hardware notes
+└── ui/             # shell, settings, store, wallpaper, keyboard, touchpad,
+                    # modprobe options, power/suspend, optimizer
+```
 
 ## Hardware and build details
 

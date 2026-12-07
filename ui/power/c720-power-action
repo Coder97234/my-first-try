@@ -8,12 +8,7 @@ fi
 
 case "$1" in
     suspend)
-        if ! grep -qw mem /sys/power/state; then
-            echo "Suspend-to-RAM is not available on this boot." >&2
-            exit 1
-        fi
-        sync
-        printf 'mem\n' > /sys/power/state
+        exec /usr/local/sbin/c720-suspend suspend
         ;;
     *)
         echo "Unsupported power action: $1" >&2
