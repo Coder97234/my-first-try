@@ -36,6 +36,14 @@ for module in \
     ath3k \
     btusb \
     i915 \
+    amdgpu \
+    bochs_drm \
+    cirrus \
+    nouveau \
+    qxl \
+    radeon \
+    virtio_gpu \
+    vmwgfx \
     snd_hda_intel \
     snd_hda_codec_realtek \
     snd_hda_codec_hdmi \

@@ -1,9 +1,25 @@
 #!/bin/sh
 set -eu
 
-ROOTFS=/workspace/output/rootfs
-ISO_ROOT=/workspace/output/iso-root
-ISO_FILE=/workspace/output/c720-os.iso
+ARCH=${1:-x86_64}
+case "$ARCH" in
+    x86_64)
+        ROOTFS=/workspace/output/rootfs
+        ISO_ROOT=/workspace/output/iso-root
+        IMAGE_NAME=c720-os
+        ;;
+    x86)
+        ROOTFS=/workspace/output/rootfs-x86
+        ISO_ROOT=/workspace/output/iso-root-x86
+        IMAGE_NAME=xyvora-x86
+        ;;
+    *)
+        echo "ERROR: unsupported architecture: $ARCH (expected x86 or x86_64)" >&2
+        exit 2
+        ;;
+esac
+ISO_FILE="/workspace/output/$IMAGE_NAME.iso"
+IMG_FILE="/workspace/output/$IMAGE_NAME.img"
 KERNEL_VERSION=
 for module_dir in "$ROOTFS"/lib/modules/*; do
     [ -d "$module_dir" ] && KERNEL_VERSION=${module_dir##*/}
@@ -18,8 +34,8 @@ if [ -z "$KERNEL_VERSION" ]; then
     exit 1
 fi
 
-/workspace/build/configure-live-rootfs.sh "$ROOTFS"
-/workspace/build/validate-c720-rootfs.sh "$ROOTFS"
+/workspace/build/configure-live-rootfs.sh "$ROOTFS" "$ARCH"
+/workspace/build/validate-c720-rootfs.sh "$ROOTFS" "$ARCH"
 
 rm -rf "$ISO_ROOT"
 mkdir -p "$ISO_ROOT/boot/grub" "$ISO_ROOT/live"
@@ -58,10 +74,17 @@ menuentry "Xyvora (safe graphics)" {
     linux /boot/vmlinuz-lts nomodeset console=tty0
     initrd /boot/initramfs-c720
 }
+
+menuentry "Xyvora (startup debug)" {
+    search --no-floppy --label XYVORA --set=root
+    linux /boot/vmlinuz-lts xyvora.debug=1 console=tty0
+    initrd /boot/initramfs-c720
+}
 EOF
 
 if ! grep -q 'label XYVORA' "$ISO_ROOT/boot/grub/grub.cfg" ||
     ! grep -q 'console=tty0' "$ISO_ROOT/boot/grub/grub.cfg" ||
+    ! grep -q 'xyvora.debug=1' "$ISO_ROOT/boot/grub/grub.cfg" ||
     grep -q 'console=ttyS0' "$ISO_ROOT/boot/grub/grub.cfg"; then
     echo "ERROR: GRUB is not configured for the Xyvora display console" >&2
     exit 1
@@ -73,6 +96,9 @@ grub-mkrescue -o "$ISO_FILE" -V XYVORA "$ISO_ROOT"
 ISO_BYTES=$(wc -c < "$ISO_FILE")
 ISO_MIB=$((ISO_BYTES / 1048576))
 printf 'Created %s (%s bytes, %s MiB)\n' "$ISO_FILE" "$ISO_BYTES" "$ISO_MIB"
+
+cp "$ISO_FILE" "$IMG_FILE"
+printf 'Created raw hybrid disk image %s (%s bytes)\n' "$IMG_FILE" "$ISO_BYTES"
 
 if [ "$ISO_BYTES" -ge 1000000000 ]; then
     echo "ERROR: ISO exceeds the strict 1,000 MB limit" >&2

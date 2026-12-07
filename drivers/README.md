@@ -1,9 +1,11 @@
 # Acer C720 hardware support
 
-This directory is the hardware support source for the Acer C720. The same
-module and package lists are used by both the initramfs and rootfs build
-paths. The manifest is the source of truth: `load-c720-drivers.sh` mirrors
-its module lists so hardware is explicitly probed at boot.
+This directory records the Acer C720-specific hardware support and common x86
+PC drivers. The builds target both x86_64 and 32-bit x86; generic kernel drivers
+cover common storage and graphics, while device-specific Wi-Fi or firmware may
+still need additional support. The manifest is the source of truth:
+`load-c720-drivers.sh` mirrors its driver lists so optional hardware is probed
+at boot without blocking startup when a device is absent.
 
 ## Platform and touchpad
 
@@ -37,10 +39,11 @@ the initramfs, include the matching radio modules and firmware there too.
 
 ## Graphics and display
 
-`i915` provides Intel Haswell graphics and HDMI/DisplayPort output.
-`xf86-video-modesetting` is the preferred X.Org DDX. `xf86-video-intel` is
-also bundled for compatibility. `mesa-dri-gallium` provides hardware-accelerated
-userspace graphics.
+`i915` provides Intel Haswell graphics and HDMI/DisplayPort output. Common
+AMD, NVIDIA, and virtual-machine graphics modules are also probed when
+available. `xf86-video-modesetting` is the preferred X.Org DDX;
+`xf86-video-intel` is also bundled for compatibility. `mesa-dri-gallium`
+provides hardware-accelerated userspace graphics.
 
 Alpine packages:
 
@@ -99,15 +102,19 @@ as loaded.
 
 ## ISO and boot requirements
 
-The final output is `output/c720-os.iso`, with GRUB files arranged for:
+The x86_64 output is `output/c720-os.iso` and its raw hybrid disk equivalent is
+`output/c720-os.img`. The 32-bit x86 build creates `output/xyvora-x86.iso` and
+`output/xyvora-x86.img`. The images use GRUB arranged for:
 
 - Legacy BIOS using an El Torito or hybrid MBR boot path.
-- UEFI using a FAT EFI System Partition and `bootx64.efi`.
+- 64-bit UEFI using a FAT EFI System Partition and `bootx64.efi`.
 - QEMU testing as both `-bios` and legacy BIOS.
 - Acer C720 testing through its MrChromebox firmware.
+- Legacy-BIOS 32-bit PCs and emulators such as copy.sh/v86 using the
+  BIOS-bootable `.img`.
 
 The desktop target is Openbox with the Xyvora GTK3 shell, an X-branded app
 drawer, automatic login, and no installer. Normal and safe-graphics GRUB
-entries both keep boot messages on the display console. The ISO build retains
-`gcompat` for standard Linux binaries and enforces the 1,000,000,000-byte
-image-size ceiling.
+entries keep boot messages on the display console; a startup-debug entry traces
+the early live-boot commands only. The build retains `gcompat` for standard
+Linux binaries and enforces the 1,000,000,000-byte image-size ceiling.

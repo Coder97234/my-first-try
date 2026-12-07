@@ -28,6 +28,11 @@ fail() {
 echo "Xyvora live boot: initializing devices" >/dev/console
 mount -t devtmpfs devtmpfs /dev 2>/dev/null || true
 mount -t proc proc /proc 2>/dev/null || true
+if "$BB" grep -Fq 'xyvora.debug=1' /proc/cmdline; then
+    echo "Xyvora startup debug: command tracing enabled" >/dev/console
+    exec 2>/dev/console
+    set -x
+fi
 mount -t sysfs sysfs /sys 2>/dev/null || true
 mount -t tmpfs -o mode=755 tmpfs /run 2>/dev/null || true
 "$BB" mdev -s 2>/dev/null || true
@@ -81,4 +86,5 @@ mount -o move /sys /newroot/sys || fail "could not hand off /sys"
 mount -o move /run /newroot/run || fail "could not hand off live-session storage"
 
 echo "Xyvora live boot: starting the desktop system" >/dev/console
+set +x
 exec "$BB" switch_root /newroot /sbin/init

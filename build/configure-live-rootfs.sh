@@ -2,6 +2,17 @@
 set -eu
 
 ROOTFS=${1:-output/rootfs}
+ARCH=${2:-}
+if [ -z "$ARCH" ] && [ -f "$ROOTFS/etc/apk/arch" ]; then
+    ARCH=$(sed -n '1p' "$ROOTFS/etc/apk/arch")
+fi
+case "$ARCH" in
+    x86|x86_64) ;;
+    *)
+        echo "ERROR: could not determine a supported rootfs architecture (x86 or x86_64)" >&2
+        exit 2
+        ;;
+esac
 
 if [ ! -x "$ROOTFS/sbin/agetty" ]; then
     echo "ERROR: agetty is missing from the rootfs; install the agetty package" >&2
@@ -20,7 +31,7 @@ mount --bind /dev "$ROOTFS/dev"
 mount -t proc proc "$ROOTFS/proc"
 trap 'umount "$ROOTFS/proc" 2>/dev/null || true; umount "$ROOTFS/dev" 2>/dev/null || true' EXIT
 
-apk add --root "$ROOTFS" --no-cache --arch x86_64 doas
+apk add --root "$ROOTFS" --no-cache --arch "$ARCH" doas
 
 if ! chroot "$ROOTFS" /usr/sbin/adduser -D -u 1000 \
     -h /home/c720 -s /bin/ash c720 2>/dev/null; then

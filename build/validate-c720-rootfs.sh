@@ -2,6 +2,10 @@
 set -eu
 
 ROOTFS=${1:-output/rootfs}
+ARCH=${2:-}
+if [ -z "$ARCH" ] && [ -f "$ROOTFS/etc/apk/arch" ]; then
+    ARCH=$(sed -n '1p' "$ROOTFS/etc/apk/arch")
+fi
 LIMIT_BYTES=1000000000
 TARGET_MIN_BYTES=681574400
 TARGET_MAX_BYTES=838860800
@@ -12,6 +16,15 @@ if [ ! -d "$ROOTFS" ]; then
 fi
 if [ ! -s "$ROOTFS/boot/vmlinuz-lts" ]; then
     echo "ERROR: rootfs kernel is missing: $ROOTFS/boot/vmlinuz-lts" >&2
+    exit 1
+fi
+if [ "$ARCH" != x86 ] && [ "$ARCH" != x86_64 ]; then
+    echo "ERROR: unsupported rootfs architecture: ${ARCH:-unknown}" >&2
+    exit 1
+fi
+if [ ! -s "$ROOTFS/etc/apk/arch" ] ||
+    [ "$(sed -n '1p' "$ROOTFS/etc/apk/arch")" != "$ARCH" ]; then
+    echo "ERROR: rootfs architecture does not match requested architecture: $ARCH" >&2
     exit 1
 fi
 

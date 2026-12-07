@@ -1,7 +1,7 @@
 # Xyvora OS
 
-Xyvora is a bootable live Linux desktop for the Acer C720 Chromebook and x86_64
-virtual machines. It boots straight into a ready-to-use desktop—there is no
+Xyvora is a bootable live Linux desktop for the Acer C720 Chromebook and x86 PCs.
+It boots straight into a ready-to-use desktop—there is no
 installer or setup wizard. The live user is logged in automatically, sees a
 brief purple **Xyvora** splash, then lands on the desktop.
 
@@ -21,21 +21,30 @@ Flatpak apps and files in the live user's home are stored in the temporary
 session overlay and are lost when the machine reboots. Flathub installs are
 per-user and the store can be retried after connecting to the internet.
 
-## Build a bootable ISO
+## Build a bootable image
 
-Requires Docker. Build and validate the root filesystem, then create the
-hybrid BIOS/UEFI ISO:
+Requires Docker. Build and validate the 64-bit root filesystem, then create
+the hybrid BIOS/UEFI ISO and raw `.img`:
 
 ```sh
 ./build/run-build.sh
 ./build/make-c720-iso.sh
 ```
 
-The final image is `output/c720-os.iso` (the boot menu and desktop are branded
-Xyvora). In a VM or browser-based PC emulator, attach the ISO as boot media and
-choose **Xyvora (live desktop)**. The default entry starts automatically after
-four seconds; choose **Xyvora (safe graphics)** if the virtual or physical video
-adapter does not initialize normally.
+The 64-bit artifacts are `output/c720-os.iso` and `output/c720-os.img`. For
+32-bit-only PCs with legacy BIOS and 32-bit x86 emulators such as copy.sh/v86,
+build the x86 variant:
+
+```sh
+./build/run-build.sh x86
+./build/make-c720-iso.sh x86
+```
+
+This creates `output/xyvora-x86.iso` and `output/xyvora-x86.img`. Attach an ISO
+as CD media or an `.img` as a hard disk/USB-style device. The default boot entry
+starts automatically after four seconds; choose **Xyvora (safe graphics)** if
+the video adapter does not initialize normally. **Xyvora (startup debug)**
+prints early live-boot commands to the display before starting the desktop.
 
 The rootfs validator enforces a strict 1,000,000,000-byte ceiling and reports
 the 650–800 MiB target range. Generated images stay in the ignored `output/`

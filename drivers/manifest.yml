@@ -10,6 +10,10 @@ machine:
     max: 800
   ram_target_mb: 512
 
+build_architectures:
+  - x86_64
+  - x86
+
 hardware_groups:
   platform_touchpad:
     modules:
@@ -40,6 +44,14 @@ hardware_groups:
   graphics_display:
     modules:
       - i915
+      - amdgpu
+      - bochs_drm
+      - cirrus
+      - nouveau
+      - qxl
+      - radeon
+      - virtio_gpu
+      - vmwgfx
     packages:
       - mesa-dri-gallium
       - xf86-video-intel

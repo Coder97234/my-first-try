@@ -2,6 +2,16 @@
 set -eu
 
 ROOTFS=${1:-output/rootfs}
+ARCH=${2:-x86_64}
+
+case "$ARCH" in
+    x86|x86_64) ;;
+    *)
+        echo "ERROR: unsupported architecture: $ARCH (expected x86 or x86_64)" >&2
+        exit 2
+        ;;
+esac
+
 rm -rf "$ROOTFS"
 mkdir -p "$ROOTFS/etc/apk"
 
@@ -21,7 +31,7 @@ https://dl-cdn.alpinelinux.org/alpine/v3.20/main
 https://dl-cdn.alpinelinux.org/alpine/v3.20/community
 EOF
 
-apk add --root "$ROOTFS" --initdb --no-cache --arch x86_64 \
+apk add --root "$ROOTFS" --initdb --no-cache --arch "$ARCH" \
     alpine-base linux-lts mkinitfs kmod agetty \
     i2c-tools usbutils \
     linux-firmware \
