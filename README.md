@@ -1,30 +1,33 @@
 # Xyvora OS
 
-Xyvora is a bootable live Linux desktop for the Acer C720 Chromebook and x86 PCs.
-It boots straight into a ready-to-use desktop—there is no
-installer or setup wizard. The live user is logged in automatically, sees a
-brief purple **Xyvora** splash, then lands on the desktop.
+Xyvora is a bootable Alpine Linux desktop for the Acer C720 Chromebook and
+other x86_64 PCs. The live user is logged in automatically, sees a brief purple
+**Xyvora** splash, then lands on the desktop. An installer on the live image
+can copy the system to internal storage.
 
 ## Desktop
 
 - Bottom taskbar with an **X** app-drawer button, pinned apps, system controls,
   and a clock.
 - Searchable app list and desktop shortcuts.
-- Browser: Badwolf; terminal: LXTerminal; notepad: Mousepad; plus Files,
+- Browser: NetSurf; terminal: LXTerminal; notepad: Mousepad; plus Files,
   Settings, Performance Optimizer, and the Xyvora App Store.
-- Wi-Fi through NetworkManager and iwd; Bluetooth through BlueZ; audio through
-  PipeWire; brightness and display controls.
+- Wi-Fi through NetworkManager/iwd with a tray applet; Bluetooth through
+  BlueZ/Blueman; audio through PipeWire; brightness and display controls.
+- Chromebook keyboard mapping, cyapa touchpad tapping and natural scrolling,
+  TLP battery saving, lid-close suspend, and zram swap.
+- Five original CC0 wallpapers and a wallpaper picker.
 - Normal and safe-graphics GRUB entries for BIOS/UEFI machines and virtual VGA.
+- GRUB uses text output for compatibility with the C720's firmware video modes.
 
-This is a live image: the system is writable during a boot, but installed
-Flatpak apps and files in the live user's home are stored in the temporary
-session overlay and are lost when the machine reboots. Flathub installs are
-per-user and the store can be retried after connecting to the internet.
+The live image is writable during a boot, but its user home and Flatpak apps
+are stored in a temporary overlay and are lost when it reboots. An internal
+installation stores changes persistently.
 
 ## Build a bootable image
 
-Requires Docker. Build and validate the 64-bit root filesystem, then create
-the hybrid BIOS/UEFI ISO and raw `.img`:
+Requires Docker and an internet connection. Build the 64-bit root filesystem,
+then create the hybrid BIOS/UEFI ISO and raw `.img`:
 
 ```sh
 ./build/run-build.sh
@@ -40,15 +43,16 @@ build the x86 variant:
 ./build/make-c720-iso.sh x86
 ```
 
-This creates `output/xyvora-x86.iso` and `output/xyvora-x86.img`. Attach an ISO
-as CD media or an `.img` as a hard disk/USB-style device. The default boot entry
-starts automatically after four seconds; choose **Xyvora (safe graphics)** if
-the video adapter does not initialize normally. **Xyvora (startup debug)**
-prints early live-boot commands to the display before starting the desktop.
+This creates `output/xyvora-x86.iso` and `output/xyvora-x86.img`. Write the
+image to USB, boot it, then choose **Install Xyvora to internal storage** from
+the app drawer. The installer asks for the target disk and requires typing
+`ERASE` before repartitioning it. Use **Xyvora (safe graphics)** if normal
+graphics do not initialize. **Xyvora (startup debug)** shows early boot
+commands.
 
-The rootfs validator enforces a strict 1,000,000,000-byte ceiling and reports
-the 650–800 MiB target range. Generated images stay in the ignored `output/`
-directory.
+The rootfs validator enforces the strict 1,000,000,000-byte ceiling and checks
+the wallpaper and hardware requirements. Build, hardware setup, installation,
+resource budgets, and tests are documented in [build/README.md](build/README.md).
 
 ## Hardware and build details
 

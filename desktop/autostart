@@ -7,9 +7,18 @@ launch_if_available() {
 
 # Keep even a failed shell startup on a usable, non-black desktop background.
 xsetroot -solid '#11101b' 2>/dev/null || true
+if [ -x "$HOME/.fehbg" ]; then
+    "$HOME/.fehbg" >/dev/null 2>&1 || true
+else
+    feh --bg-fill /usr/share/backgrounds/xyvora/dawn.ppm >/dev/null 2>&1 || true
+fi
+
+launch_if_available c720-keyboard-map
 
 # XRender works on physical C720 graphics and basic virtual VGA adapters.
 launch_if_available picom --config /etc/xdg/picom.conf
+launch_if_available stalonetray --geometry 3x1-8+8 --icon-size 18 \
+    --window-strut none --window-type dock --window-layer top
 
 # Start a complete per-user audio session before opening the desktop apps.
 launch_if_available pipewire
@@ -18,6 +27,8 @@ launch_if_available pipewire-pulse
 
 # Give NetworkManager and Bluetooth actions a PolicyKit prompt when required.
 launch_if_available /usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1
+launch_if_available nm-applet
+launch_if_available blueman-applet
 
 brightnessctl -s set 40% 2>/dev/null || true
 brightnessctl -d chromeos_keyboard_backlight -s set 40% 2>/dev/null || true

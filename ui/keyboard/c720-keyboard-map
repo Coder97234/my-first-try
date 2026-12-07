@@ -1,0 +1,15 @@
+#!/bin/sh
+set -eu
+
+setxkbmap -option caps:super
+xmodmap \
+    -e 'keycode 67 = XF86Back' \
+    -e 'keycode 68 = XF86Forward' \
+    -e 'keycode 69 = XF86Refresh' \
+    -e 'keycode 70 = XF86FullScreen' \
+    -e 'keycode 71 = XF86LaunchA' \
+    -e 'keycode 72 = XF86MonBrightnessDown' \
+    -e 'keycode 73 = XF86MonBrightnessUp' \
+    -e 'keycode 74 = XF86AudioMute' \
+    -e 'keycode 75 = XF86AudioLowerVolume' \
+    -e 'keycode 76 = XF86AudioRaiseVolume'

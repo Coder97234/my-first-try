@@ -163,7 +163,7 @@ class AppStore(Gtk.Window):
         self.run_async(
             "Setting up Flathub for this user…",
             self.on_remote_ready,
-            "remote-add", "--if-not-exists", "flathub", FLATHUB_URL,
+            "remote-add", "--if-not-exists", "--from", "flathub", FLATHUB_URL,
             timeout=60,
         )
 

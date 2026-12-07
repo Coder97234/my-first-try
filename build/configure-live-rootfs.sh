@@ -31,8 +31,6 @@ mount --bind /dev "$ROOTFS/dev"
 mount -t proc proc "$ROOTFS/proc"
 trap 'umount "$ROOTFS/proc" 2>/dev/null || true; umount "$ROOTFS/dev" 2>/dev/null || true' EXIT
 
-apk add --root "$ROOTFS" --no-cache --arch "$ARCH" doas
-
 if ! chroot "$ROOTFS" /usr/sbin/adduser -D -u 1000 \
     -h /home/c720 -s /bin/ash c720 2>/dev/null; then
     grep -q '^c720:' "$ROOTFS/etc/passwd" || {
@@ -83,6 +81,8 @@ cat > "$ROOTFS/etc/doas.conf" <<'EOF'
 permit nopass c720 as root cmd /sbin/poweroff
 permit nopass c720 as root cmd /sbin/reboot
 permit nopass c720 as root cmd /usr/local/sbin/c720-optimizer-admin
+permit nopass c720 as root cmd /usr/local/sbin/c720-power-action
+permit nopass c720 as root cmd /usr/local/sbin/xyvora-installer
 EOF
 chmod 0600 "$ROOTFS/etc/doas.conf"
 
@@ -98,10 +98,13 @@ printf '%s\n' \
     >> "$inittab"
 printf '%s\n' 'xyvora' > "$ROOTFS/etc/hostname"
 
-for service in dbus iwd networkmanager bluetooth zram-init local; do
+for service in dbus iwd networkmanager bluetooth zram-init acpid tlp local; do
     if [ -x "$ROOTFS/etc/init.d/$service" ]; then
         ln -sf "/etc/init.d/$service" "$ROOTFS/etc/runlevels/default/$service"
     fi
 done
+
+chroot "$ROOTFS" flatpak remote-add --system --if-not-exists --from \
+    flathub /etc/flatpak/remotes.d/flathub.flatpakrepo
 
 echo "Configured automatic Xyvora desktop login (no setup wizard)"

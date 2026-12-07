@@ -29,21 +29,12 @@ for module in \
     i2c_designware_core \
     i2c_designware_platform \
     cyapa \
-    elan_i2c \
     ath9k \
     ath9k_common \
     ath9k_hw \
     ath3k \
     btusb \
     i915 \
-    amdgpu \
-    bochs_drm \
-    cirrus \
-    nouveau \
-    qxl \
-    radeon \
-    virtio_gpu \
-    vmwgfx \
     snd_hda_intel \
     snd_hda_codec_realtek \
     snd_hda_codec_hdmi \

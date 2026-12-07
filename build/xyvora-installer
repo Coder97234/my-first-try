@@ -1,0 +1,131 @@
+#!/bin/sh
+set -eu
+
+ROOT=/run/xyvora-install-root
+EFI_MOUNT="$ROOT/boot/efi"
+ISO_ROOT=/run/xyvora-iso
+SQUASHFS="$ISO_ROOT/live/rootfs.squashfs"
+
+fail() {
+    echo "Xyvora installer: ERROR: $*" >&2
+    exit 1
+}
+
+if [ "$(id -u)" -ne 0 ]; then
+    fail "run this installer as root (from the desktop, use doas)"
+fi
+if [ "$#" -gt 1 ]; then
+    fail "usage: xyvora-installer [/dev/disk]"
+fi
+if [ ! -f "$SQUASHFS" ]; then
+    fail "the live image is not mounted at $ISO_ROOT; boot the Xyvora USB"
+fi
+
+DISK=${1:-}
+if [ -z "$DISK" ]; then
+    echo "Internal disks:"
+    lsblk -d -o NAME,TYPE,SIZE,MODEL
+    printf 'Enter the whole target disk (for example /dev/sda): '
+    read -r DISK
+fi
+case "$DISK" in
+    /dev/*) ;;
+    *) fail "target must be a whole-disk device under /dev" ;;
+esac
+[ -b "$DISK" ] || fail "not a block device: $DISK"
+[ "$(lsblk -dnro TYPE "$DISK")" = disk ] || fail "target is not a whole disk"
+DISK_BYTES=$(blockdev --getsize64 "$DISK")
+[ "$DISK_BYTES" -ge 8000000000 ] || fail "target disk is smaller than 8 GB"
+
+if lsblk -nrpo MOUNTPOINT "$DISK" | grep -q '[^[:space:]]'; then
+    fail "a target-disk partition is mounted; unmount it before installing"
+fi
+ISO_SOURCE=$(findmnt -nro SOURCE "$ISO_ROOT" 2>/dev/null || true)
+ISO_PARENT=$(lsblk -nro PKNAME "$ISO_SOURCE" 2>/dev/null | sed -n '1p' || true)
+case "$ISO_SOURCE:$ISO_PARENT" in
+    "$DISK":*|*:"${DISK#/dev/}") fail "the target contains the running live USB" ;;
+esac
+
+printf '\nWARNING: all data on %s will be erased.\n' "$DISK"
+printf 'Type ERASE to continue: '
+read -r CONFIRM
+[ "$CONFIRM" = ERASE ] || fail "installation cancelled"
+
+case "$DISK" in
+    *[0-9]) PART_PREFIX="${DISK}p" ;;
+    *) PART_PREFIX="$DISK" ;;
+esac
+BIOS_PART="${PART_PREFIX}1"
+EFI_PART="${PART_PREFIX}2"
+ROOT_PART="${PART_PREFIX}3"
+
+cleanup() {
+    mountpoint -q "$ROOT/run" && umount "$ROOT/run" || true
+    mountpoint -q "$ROOT/proc" && umount "$ROOT/proc" || true
+    mountpoint -q "$ROOT/sys" && umount "$ROOT/sys" || true
+    mountpoint -q "$ROOT/dev" && umount "$ROOT/dev" || true
+    mountpoint -q "$EFI_MOUNT" && umount "$EFI_MOUNT" || true
+    mountpoint -q "$ROOT" && umount "$ROOT" || true
+}
+mountpoint -q "$ROOT" && fail "installer mount path is already in use"
+trap cleanup EXIT
+
+mkdir -p "$ROOT"
+sfdisk --wipe always "$DISK" <<'EOF'
+label: gpt
+size=4M, type=21686148-6449-6E6F-744E-656564454649
+size=512M, type=U
+type=linux
+EOF
+blockdev --rereadpt "$DISK"
+attempt=0
+while [ "$attempt" -lt 10 ] &&
+    { [ ! -b "$BIOS_PART" ] || [ ! -b "$EFI_PART" ] || [ ! -b "$ROOT_PART" ]; }; do
+    sleep 1
+    attempt=$((attempt + 1))
+done
+[ -b "$BIOS_PART" ] && [ -b "$EFI_PART" ] && [ -b "$ROOT_PART" ] ||
+    fail "partition devices did not appear within 10 seconds"
+
+mkfs.vfat -F 32 -n XYVORA_EFI "$EFI_PART"
+mkfs.ext4 -F -L XYVORA_ROOT "$ROOT_PART"
+mount "$ROOT_PART" "$ROOT"
+unsquashfs -f -d "$ROOT" "$SQUASHFS"
+mkdir -p "$EFI_MOUNT"
+mount "$EFI_PART" "$EFI_MOUNT"
+
+ROOT_UUID=$(blkid -s UUID -o value "$ROOT_PART")
+EFI_UUID=$(blkid -s UUID -o value "$EFI_PART")
+cat > "$ROOT/etc/fstab" <<EOF
+UUID=$ROOT_UUID / ext4 defaults,noatime 0 1
+UUID=$EFI_UUID /boot/efi vfat umask=0077 0 2
+EOF
+
+[ -s "$ROOT/boot/vmlinuz-lts" ] || fail "installed kernel is missing"
+[ -s "$ROOT/boot/initramfs-lts" ] || fail "installed initramfs is missing"
+mkdir -p "$ROOT/boot/grub"
+cat > "$ROOT/boot/grub/grub.cfg" <<EOF
+set default=0
+set timeout=3
+terminal_output console
+set gfxpayload=text
+
+menuentry "Xyvora (installed)" {
+    search --no-floppy --fs-uuid --set=root $ROOT_UUID
+    linux /boot/vmlinuz-lts root=UUID=$ROOT_UUID rootfstype=ext4 rw mem_sleep_default=deep i915.modeset=1
+    initrd /boot/initramfs-lts
+}
+EOF
+
+mount --bind /dev "$ROOT/dev"
+mount --bind /sys "$ROOT/sys"
+mount -t proc proc "$ROOT/proc"
+mount --bind /run "$ROOT/run"
+
+chroot "$ROOT" grub-install --target=i386-pc --recheck "$DISK"
+chroot "$ROOT" grub-install --target=x86_64-efi \
+    --efi-directory=/boot/efi --bootloader-id=Xyvora --no-nvram --removable
+cleanup
+trap - EXIT
+sync
+echo "Xyvora is installed to $DISK. Remove the USB and reboot."

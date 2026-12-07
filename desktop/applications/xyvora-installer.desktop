@@ -1,0 +1,8 @@
+[Desktop Entry]
+Name=Install Xyvora to internal storage
+Comment=Erase a disk and install Xyvora
+Exec=lxterminal -e doas /usr/local/sbin/xyvora-installer
+Icon=drive-harddisk
+Terminal=false
+Type=Application
+Categories=System;

@@ -3,8 +3,11 @@
   xmlns:xi="http://www.w3.org/2001/XInclude">
   <resistance><strength>10</strength><screen_edge_strength>20</screen_edge_strength></resistance>
   <keyboard>
-    <keybind key="Super_L">
-      <action name="Execute"><execute>c720-desktop-shell --start</execute></action>
+    <keybind key="W-space">
+      <action name="Execute"><execute>c720-desktop-shell --show-menu</execute></action>
+    </keybind>
+    <keybind key="XF86LaunchA">
+      <action name="Execute"><execute>c720-desktop-shell --show-menu</execute></action>
     </keybind>
     <keybind key="C-S-Escape">
       <action name="Execute"><execute>c720-optimizer</execute></action>
@@ -17,6 +20,18 @@
     </keybind>
     <keybind key="XF86PowerOff">
       <action name="Execute"><execute>doas poweroff</execute></action>
+    </keybind>
+    <keybind key="XF86Back">
+      <action name="Execute"><execute>xdotool key alt+Left</execute></action>
+    </keybind>
+    <keybind key="XF86Forward">
+      <action name="Execute"><execute>xdotool key alt+Right</execute></action>
+    </keybind>
+    <keybind key="XF86Refresh">
+      <action name="Execute"><execute>xdotool key ctrl+r</execute></action>
+    </keybind>
+    <keybind key="XF86FullScreen">
+      <action name="Execute"><execute>xdotool key F11</execute></action>
     </keybind>
     <keybind key="XF86MonBrightnessUp">
       <action name="Execute"><execute>brightnessctl set 10%+</execute></action>

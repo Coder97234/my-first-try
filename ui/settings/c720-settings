@@ -31,6 +31,9 @@ class Settings(Gtk.Window):
         notebook.append_page(self.bluetooth_page(), Gtk.Label(label="Bluetooth"))
         notebook.append_page(self.display_page(), Gtk.Label(label="Display"))
         notebook.append_page(self.sound_page(), Gtk.Label(label="Sound"))
+        notebook.append_page(self.keyboard_page(), Gtk.Label(label="Keyboard"))
+        notebook.append_page(self.power_page(), Gtk.Label(label="Power"))
+        notebook.append_page(self.appearance_page(), Gtk.Label(label="Appearance"))
         notebook.append_page(self.info_page(), Gtk.Label(label="System"))
         self.add(notebook)
         self.connect("destroy", Gtk.main_quit)
@@ -132,6 +135,61 @@ class Settings(Gtk.Window):
         row.pack_start(Gtk.Label(label="Volume"), False, False, 0)
         row.pack_start(volume, True, True, 0)
         box.pack_end(row, False, False, 0)
+        return box
+
+    def keyboard_page(self):
+        box = self.section("Acer Chromebook keyboard")
+        mapping = Gtk.Label(
+            label=("Search key: Super\n"
+                   "Top row: Back, Forward, Refresh, Fullscreen, App drawer,\n"
+                   "brightness down/up, mute, volume down/up"),
+            xalign=0,
+        )
+        mapping.set_line_wrap(True)
+        box.pack_start(mapping, False, False, 0)
+        apply_button = Gtk.Button(label="Apply Chromebook key mapping")
+        apply_button.connect(
+            "clicked",
+            lambda *_: run_async(["c720-keyboard-map"]),
+        )
+        box.pack_start(apply_button, False, False, 0)
+        return box
+
+    def power_page(self):
+        box = self.section("Battery and suspend")
+        status = Gtk.Label(label=run(["tlp-stat", "-s"]), xalign=0)
+        status.set_selectable(True)
+        status.set_line_wrap(True)
+        box.pack_start(status, True, True, 0)
+        lid = Gtk.Label(
+            label="Closing the lid suspends to RAM. The system uses TLP "
+                  "battery power profiles and zram swap.",
+            xalign=0,
+        )
+        lid.set_line_wrap(True)
+        box.pack_start(lid, False, False, 0)
+        suspend = Gtk.Button(label="Suspend now")
+        suspend.connect(
+            "clicked",
+            lambda *_: run_async([
+                "doas", "/usr/local/sbin/c720-power-action", "suspend"
+            ]),
+        )
+        box.pack_start(suspend, False, False, 0)
+        return box
+
+    def appearance_page(self):
+        box = self.section("Desktop appearance")
+        description = Gtk.Label(
+            label="Choose one of five original CC0 Xyvora wallpapers. "
+                  "The lightweight Adwaita GTK theme is used by default.",
+            xalign=0,
+        )
+        description.set_line_wrap(True)
+        box.pack_start(description, False, False, 0)
+        wallpaper = Gtk.Button(label="Choose wallpaper")
+        wallpaper.connect("clicked", lambda *_: run_async(["c720-wallpaper"]))
+        box.pack_start(wallpaper, False, False, 0)
         return box
 
     def info_page(self):

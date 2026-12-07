@@ -59,27 +59,61 @@ required_files="
 /usr/bin/startx
 /usr/bin/openbox-session
 /usr/bin/nmcli
+/usr/bin/netsurf
+/usr/bin/nm-applet
+/usr/bin/blueman-applet
+/usr/bin/stalonetray
+/usr/bin/pactl
+/usr/bin/tlp-stat
+/usr/bin/xmodmap
+/usr/bin/setxkbmap
 /usr/bin/xsetroot
+/bin/lsblk
+/bin/findmnt
+/sbin/sfdisk
+/sbin/blockdev
+/sbin/blkid
+/sbin/mkfs.vfat
+/sbin/mkfs.ext4
+/usr/bin/unsquashfs
+/usr/sbin/grub-install
 /usr/local/bin/c720-desktop-shell
 /usr/local/bin/c720-settings
 /usr/local/bin/c720-optimizer
 /usr/local/bin/c720-app-store
+/usr/local/bin/c720-wallpaper
+/usr/local/bin/c720-keyboard-map
 /usr/local/sbin/c720-optimizer-admin
+/usr/local/sbin/c720-power-action
+/usr/local/sbin/xyvora-installer
 /usr/share/applications/c720-app-store.desktop
 /usr/share/applications/c720-settings.desktop
+/usr/share/applications/c720-wallpaper.desktop
+/usr/share/applications/xyvora-installer.desktop
+/usr/share/backgrounds/xyvora/LICENSE.txt
 /etc/inittab
 /etc/doas.conf
 /etc/init.d/dbus
 /etc/init.d/iwd
 /etc/init.d/networkmanager
 /etc/init.d/bluetooth
+/etc/init.d/acpid
+/etc/init.d/tlp
 /etc/init.d/zram-init
+/etc/acpi/events/lid
+/etc/acpi/lid-handler
+/etc/X11/xorg.conf.d/40-cyapa-touchpad.conf
+/etc/flatpak/remotes.d/flathub.flatpakrepo
+/var/lib/flatpak/repo/config
+/etc/modules
+/etc/conf.d/zram-init
 /etc/xdg/openbox/autostart
 /etc/xdg/openbox/rc.xml
 /etc/xdg/openbox/menu.xml
 /etc/local.d/c720-drivers.start
 /etc/NetworkManager/conf.d/10-xyvora-iwd.conf
 /etc/hostname
+/boot/initramfs-lts
 /home/c720/.profile
 /home/c720/.xinitrc
 "
@@ -110,10 +144,45 @@ for program in \
         exit 5
     fi
 done
-for service in dbus iwd networkmanager bluetooth zram-init local; do
+for service in dbus iwd networkmanager bluetooth zram-init acpid tlp local; do
     if [ ! -L "$ROOTFS/etc/runlevels/default/$service" ]; then
         echo "ERROR: OpenRC service is not enabled: $service" >&2
         exit 6
+    fi
+done
+
+WALLPAPER_DIR="$ROOTFS/usr/share/backgrounds/xyvora"
+WALLPAPER_COUNT=$(find "$WALLPAPER_DIR" -maxdepth 1 -type f -name '*.ppm' | wc -l)
+WALLPAPER_BYTES=$(find "$WALLPAPER_DIR" -maxdepth 1 -type f -name '*.ppm' \
+    -exec wc -c {} + | awk '$2 != "total" { total += $1 } END { print total + 0 }')
+if [ "$WALLPAPER_COUNT" -lt 5 ] || [ "$WALLPAPER_BYTES" -ge 5000000 ]; then
+    echo "ERROR: wallpapers must include at least five files totaling under 5 MB" >&2
+    exit 7
+fi
+INITRAMFS_BYTES=$(wc -c < "$ROOTFS/boot/initramfs-lts")
+if [ "$INITRAMFS_BYTES" -ge 50000000 ]; then
+    echo "ERROR: installed-system initramfs exceeds the 50 MB budget" >&2
+    exit 10
+fi
+
+if ! grep -q '^num_devices=1$' "$ROOTFS/etc/conf.d/zram-init" ||
+    ! grep -q '^type0=swap$' "$ROOTFS/etc/conf.d/zram-init" ||
+    ! grep -q '^size0=1024$' "$ROOTFS/etc/conf.d/zram-init"; then
+    echo "ERROR: zram-init is not configured for the default 1 GiB zram swap" >&2
+    exit 8
+fi
+if ! grep -Fq '[remote "flathub"]' "$ROOTFS/var/lib/flatpak/repo/config" ||
+    ! grep -Fq 'url=https://dl.flathub.org/repo/' \
+        "$ROOTFS/var/lib/flatpak/repo/config"; then
+    echo "ERROR: the system Flatpak installation has no Flathub remote" >&2
+    exit 11
+fi
+for firmware in \
+    "$ROOTFS/lib/firmware/ath3k-1.fw.zst" \
+    "$ROOTFS/lib/firmware/ar3k/AthrBT_0x01020001.dfu.zst"; do
+    if [ ! -s "$firmware" ]; then
+        echo "ERROR: required AR3012 Bluetooth firmware is missing: $firmware" >&2
+        exit 9
     fi
 done
 

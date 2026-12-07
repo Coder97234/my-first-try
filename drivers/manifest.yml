@@ -1,166 +1,93 @@
-schema: 1
+schema: 2
 machine:
   name: Acer C720 Chromebook
+  board: Peppy
   architecture: x86_64
-  firmware: MrChromebox UEFI/BIOS
+  cpu: Intel Celeron 2955U (Haswell)
+  firmware: MrChromebox UEFI or SeaBIOS
   kernel: linux-lts
-  size_limit_bytes: 1000000000
-  size_target_mib:
-    min: 650
-    max: 800
-  ram_target_mb: 512
+  rootfs_limit_bytes: 1000000000
+  wallpaper_limit_bytes: 5000000
+  idle_ram_target_mib: 512
 
-build_architectures:
-  - x86_64
-  - x86
+build:
+  alpine_release: v3.23
+  rootfs_packages: build/packages-rootfs.txt
+  builder_packages: build/packages-build.txt
+  outputs:
+    - output/c720-os.iso
+    - output/c720-os.img
 
-hardware_groups:
-  platform_touchpad:
+hardware:
+  wifi:
+    device: Qualcomm Atheros AR9462
+    module: ath9k
+    manager: NetworkManager with iwd backend
+    tray: nm-applet hosted by stalonetray
+    firmware_packages:
+      - linux-firmware-ar3k
+      - linux-firmware-other
+  bluetooth:
+    device: Qualcomm Atheros AR3012
     modules:
-      - chromeos_laptop
-      - i2c_designware_core
-      - i2c_designware_platform
-      - cyapa
-      - elan_i2c
-    packages:
-      - kmod
-      - i2c-tools
-
-  wifi_bluetooth:
-    modules:
-      - ath9k
-      - ath9k_common
-      - ath9k_hw
       - ath3k
       - btusb
-    firmware_packages:
-      - linux-firmware
-    packages:
-      - iwd
-      - iwd-openrc
-      - bluez
-      - bluez-openrc
-
-  graphics_display:
+    firmware_files:
+      - /lib/firmware/ath3k-1.fw.zst
+      - /lib/firmware/ar3k/
+    manager: BlueZ with Blueman
+  touchpad:
+    device: Cypress cyapa
     modules:
-      - i915
-      - amdgpu
-      - bochs_drm
-      - cirrus
-      - nouveau
-      - qxl
-      - radeon
-      - virtio_gpu
-      - vmwgfx
-    packages:
-      - mesa-dri-gallium
-      - xf86-video-intel
-      - xf86-video-modesetting
-      - xf86-video-vesa
-    runtime:
-      backlight_control: true
-      drm_backend: modesetting
-
-  audio:
-    modules:
-      - snd_hda_intel
-      - snd_hda_codec_realtek
-      - snd_hda_codec_hdmi
-    packages:
-      - alsa-utils
-      - pipewire
-      - pipewire-pulse
-      - pipewire-alsa
-      - wireplumber
-
-  storage_usb:
-    modules:
-      - ahci
-      - sd_mod
-      - xhci_pci
-      - ehci_pci
-      - usb_storage
-    packages:
-      - usbutils
+      - chromeos_laptop
+      - i2c_designware_platform
+      - cyapa
+    configuration: ui/xorg/40-cyapa-touchpad.conf
+    behavior:
+      - tap-to-click
+      - natural-scrolling
+      - disable-while-typing
+      - libinput-palm-rejection
+  display:
+    module: i915
+    xorg_driver: modesetting built into Xorg
+    grub_output: text console
+    kernel_parameters:
+      - i915.modeset=1
+      - mem_sleep_default=deep
+  keyboard:
+    mapping: ui/keyboard/c720-keyboard-map
+    search_key: Super
+    top_row:
+      - XF86Back
+      - XF86Forward
+      - XF86Refresh
+      - XF86FullScreen
+      - XF86LaunchA
+      - XF86MonBrightnessDown
+      - XF86MonBrightnessUp
+      - XF86AudioMute
+      - XF86AudioLowerVolume
+      - XF86AudioRaiseVolume
+  battery_and_suspend:
+    manager: TLP
+    lid_event: ui/power/lid
+    lid_handler: ui/power/lid-handler
+    suspend_method: ACPI mem state
+  zram:
+    service: zram-init
+    size_mib: 1024
+    compression: zstd
 
 desktop:
-  name: Xyvora desktop (Openbox + custom GTK3 shell)
-  shell:
-    desktop_icons: ui/shell/c720-desktop-shell
-    taskbar: ui/shell/c720-desktop-shell
-    start_menu: ui/shell/c720-desktop-shell
-    app_drawer_brand: X
-    window_manager: openbox
-    clock: ui/shell/c720-desktop-shell
-    power_menu: ui/shell/c720-desktop-shell
-  size_target_mib:
-    min: 650
-    max: 800
-  packages:
-    - openbox
-    - mousepad
-    - picom
-    - feh
-    - xdotool
-    - xorg-server
-    - xinit
-    - xsetroot
-    - xf86-input-libinput
-    - xf86-input-synaptics
-    - pcmanfm
-    - gvfs
-    - gvfs-mtp
-    - gvfs-smb
-    - udisks2
-    - lxterminal
-    - badwolf
-    - arandr
-    - brightnessctl
-    - pavucontrol
-    - networkmanager
-    - networkmanager-cli
-    - networkmanager-wifi
-    - networkmanager-openrc
-    - network-manager-applet
-    - bluez
-    - blueman
-    - dbus
-    - dbus-openrc
-    - polkit
-    - polkit-gnome
-    - adwaita-icon-theme
-    - font-dejavu
-    - fuse3
-    - flatpak
-    - xdg-desktop-portal-gtk
-    - py3-gobject3
-    - gtk+3.0
-    - zram-init
-    - zram-init-openrc
-
-compatibility:
-  packages:
-    - gcompat
-
-flatpak:
-  remote: Flathub
-  remote_url: https://dl.flathub.org/repo/flathub.flatpakrepo
-  kernel_modules:
-    - binder_linux
-  featured_apps:
-    - name: RustDesk
-      app_id: com.rustdesk.RustDesk
-    - name: Sober / Roblox
-      app_id: org.vinegarhq.Sober
-
-boot:
-  output: output/c720-os.iso
-  packages:
-    - agetty
-  autologin: agetty on tty1
-  startup: boot directly to the Xyvora desktop; no installer or setup wizard
-  firmware_modes:
-    - bios
-    - uefi
-  bootloader: grub
-  initramfs_module_loading: drivers/load-c720-drivers.sh
+  window_manager: Openbox
+  display_server: Xorg
+  shell: ui/shell/c720-desktop-shell
+  browser: NetSurf
+  editor: Mousepad
+  settings: ui/settings/c720-settings
+  flatpak_store: ui/store/c720-app-store
+  wallpaper_picker: ui/wallpaper/c720-wallpaper
+  wallpaper_generator: build/wallpapers/generate.py
+  audio: PipeWire and WirePlumber
+  installer: build/xyvora-installer

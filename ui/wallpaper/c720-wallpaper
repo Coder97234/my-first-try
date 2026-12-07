@@ -1,0 +1,71 @@
+#!/usr/bin/env python3
+
+import glob
+import os
+import subprocess
+
+import gi
+
+gi.require_version("Gtk", "3.0")
+from gi.repository import Gtk
+
+
+WALLPAPER_DIR = "/usr/share/backgrounds/xyvora"
+
+
+class WallpaperPicker(Gtk.Window):
+    def __init__(self):
+        super().__init__(title="Xyvora Wallpaper")
+        self.set_border_width(16)
+        self.set_default_size(420, 180)
+
+        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        self.add(root)
+        root.pack_start(
+            Gtk.Label(label="Choose a desktop wallpaper", xalign=0),
+            False, False, 0,
+        )
+
+        self.files = sorted(glob.glob(os.path.join(WALLPAPER_DIR, "*.ppm")))
+        self.choices = Gtk.ComboBoxText()
+        for path in self.files:
+            self.choices.append_text(os.path.splitext(os.path.basename(path))[0].title())
+        if self.files:
+            self.choices.set_active(0)
+        root.pack_start(self.choices, False, False, 0)
+
+        self.status = Gtk.Label(label="", xalign=0)
+        self.status.set_line_wrap(True)
+        root.pack_start(self.status, True, True, 0)
+
+        apply_button = Gtk.Button(label="Apply wallpaper")
+        apply_button.set_sensitive(bool(self.files))
+        apply_button.connect("clicked", self.apply)
+        root.pack_end(apply_button, False, False, 0)
+        self.connect("destroy", Gtk.main_quit)
+        self.show_all()
+
+    def apply(self, *_):
+        index = self.choices.get_active()
+        if index < 0 or index >= len(self.files):
+            self.status.set_text("No wallpaper is selected.")
+            return
+        try:
+            subprocess.run(
+                ["feh", "--bg-fill", self.files[index]],
+                check=True,
+                timeout=15,
+            )
+        except (OSError, subprocess.SubprocessError) as error:
+            self.status.set_text("Could not apply wallpaper: {}".format(error))
+            return
+        self.status.set_text(
+            "Applied {}. Your choice is restored next login.".format(
+                os.path.basename(self.files[index])
+            )
+        )
+
+
+if __name__ == "__main__":
+    WallpaperPicker()
+    Gtk.main()

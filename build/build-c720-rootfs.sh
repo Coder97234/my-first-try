@@ -27,39 +27,43 @@ mkdir -p "$ROOTFS/etc/apk/keys"
 cp -a /etc/apk/keys/. "$ROOTFS/etc/apk/keys/"
 
 cat > "$ROOTFS/etc/apk/repositories" <<'EOF'
-https://dl-cdn.alpinelinux.org/alpine/v3.20/main
-https://dl-cdn.alpinelinux.org/alpine/v3.20/community
+https://dl-cdn.alpinelinux.org/alpine/v3.23/main
+https://dl-cdn.alpinelinux.org/alpine/v3.23/community
 EOF
 
-apk add --root "$ROOTFS" --initdb --no-cache --arch "$ARCH" \
-    alpine-base linux-lts mkinitfs kmod agetty \
-    i2c-tools usbutils \
-    linux-firmware \
-    mesa-dri-gallium xf86-video-intel xf86-video-modesetting xf86-video-vesa \
-    alsa-utils pipewire pipewire-pulse pipewire-alsa wireplumber pavucontrol brightnessctl \
-    openbox xorg-server xinit xsetroot picom feh xdotool \
-    xf86-input-libinput xf86-input-synaptics \
-    pcmanfm gvfs gvfs-mtp gvfs-smb udisks2 \
-    lxterminal mousepad badwolf arandr \
-    networkmanager networkmanager-cli networkmanager-wifi networkmanager-openrc \
-    network-manager-applet iwd iwd-openrc \
-    bluez bluez-openrc blueman \
-    dbus dbus-openrc polkit polkit-gnome fuse3 flatpak xdg-desktop-portal-gtk procps \
-    py3-gobject3 py3-cairo gtk+3.0 adwaita-icon-theme font-dejavu zram-init zram-init-openrc \
-    gcompat
+set --
+while IFS= read -r package; do
+    case "$package" in
+        ''|'#'*) continue ;;
+    esac
+    set -- "$@" "$package"
+done < /workspace/build/packages-rootfs.txt
+apk add --root "$ROOTFS" --initdb --no-cache --arch "$ARCH" "$@"
 
-find "$ROOTFS/lib/firmware" -mindepth 1 -maxdepth 1 \
-    ! -name ath9k \
-    ! -name ar3k \
-    ! -name ath3k-1.fw \
-    ! -name ar9271.fw \
-    ! -name ar7010.fw \
-    -exec rm -rf {} +
+KERNEL_VERSION=
+for module_dir in "$ROOTFS"/lib/modules/*; do
+    [ -d "$module_dir" ] && KERNEL_VERSION=${module_dir##*/}
+done
+[ -n "$KERNEL_VERSION" ] || {
+    echo "ERROR: no kernel modules found after package installation" >&2
+    exit 1
+}
+mkinitfs -b "$ROOTFS" -F "base ata cdrom ext4 mmc nvme scsi usb" \
+    -o "$ROOTFS/boot/initramfs-lts" "$KERNEL_VERSION"
+[ -s "$ROOTFS/boot/initramfs-lts" ] || {
+    echo "ERROR: could not create the installed-system initramfs" >&2
+    exit 1
+}
 
 mkdir -p \
     "$ROOTFS/etc/xdg/openbox" \
+    "$ROOTFS/etc/X11/xorg.conf.d" \
+    "$ROOTFS/etc/acpi/events" \
+    "$ROOTFS/etc/flatpak" \
+    "$ROOTFS/etc/flatpak/remotes.d" \
     "$ROOTFS/etc/skel/.config/pcmanfm" \
     "$ROOTFS/usr/share/applications" \
+    "$ROOTFS/usr/share/backgrounds/xyvora" \
     "$ROOTFS/etc/local.d" \
     "$ROOTFS/etc/NetworkManager/conf.d" \
     "$ROOTFS/usr/local/bin" \
@@ -70,6 +74,16 @@ cat > "$ROOTFS/etc/NetworkManager/conf.d/10-xyvora-iwd.conf" <<'EOF'
 wifi.backend=iwd
 EOF
 printf '%s\n' 'xyvora' > "$ROOTFS/etc/hostname"
+cat > "$ROOTFS/etc/modules" <<'EOF'
+chromeos_laptop
+i2c_designware_platform
+cyapa
+ath9k
+ath3k
+btusb
+i915
+snd_hda_intel
+EOF
 
 cp /workspace/desktop/autostart "$ROOTFS/etc/xdg/openbox/autostart"
 cp /workspace/desktop/rc.xml "$ROOTFS/etc/xdg/openbox/rc.xml"
@@ -78,9 +92,17 @@ cp /workspace/desktop/applications/c720-app-store.desktop \
     "$ROOTFS/usr/share/applications/c720-app-store.desktop"
 cp /workspace/desktop/applications/c720-optimizer.desktop \
     "$ROOTFS/usr/share/applications/c720-optimizer.desktop"
+cp /workspace/desktop/applications/xyvora-installer.desktop \
+    "$ROOTFS/usr/share/applications/xyvora-installer.desktop"
 cp /workspace/drivers/load-c720-drivers.sh \
     "$ROOTFS/etc/local.d/c720-drivers.start"
 cp /workspace/ui/picom.conf "$ROOTFS/etc/xdg/picom.conf"
+cp /workspace/ui/keyboard/c720-keyboard-map \
+    "$ROOTFS/usr/local/bin/c720-keyboard-map"
+cp /workspace/ui/xorg/40-cyapa-touchpad.conf \
+    "$ROOTFS/etc/X11/xorg.conf.d/40-cyapa-touchpad.conf"
+cp /workspace/ui/power/lid "$ROOTFS/etc/acpi/events/lid"
+cp /workspace/ui/power/lid-handler "$ROOTFS/etc/acpi/lid-handler"
 cp /workspace/ui/shell/c720-desktop-shell "$ROOTFS/usr/local/bin/c720-desktop-shell"
 cp /workspace/ui/settings/c720-settings "$ROOTFS/usr/local/bin/c720-settings"
 cp /workspace/ui/optimizer/c720-optimizer "$ROOTFS/usr/local/bin/c720-optimizer"
@@ -89,20 +111,52 @@ cp /workspace/ui/optimizer/c720-optimizer-admin \
 cp /workspace/ui/store/c720-app-store "$ROOTFS/usr/local/bin/c720-app-store"
 cp /workspace/ui/store/c720-app-store.desktop \
     "$ROOTFS/usr/share/applications/c720-app-store.desktop"
+cp /workspace/ui/wallpaper/c720-wallpaper \
+    "$ROOTFS/usr/local/bin/c720-wallpaper"
+cp /workspace/ui/wallpaper/c720-wallpaper.desktop \
+    "$ROOTFS/usr/share/applications/c720-wallpaper.desktop"
 cp /workspace/ui/settings/c720-settings.desktop \
     "$ROOTFS/usr/share/applications/c720-settings.desktop"
+cp /workspace/ui/power/c720-power-action \
+    "$ROOTFS/usr/local/sbin/c720-power-action"
+cp /workspace/build/xyvora-installer \
+    "$ROOTFS/usr/local/sbin/xyvora-installer"
+cp /workspace/build/wallpapers/LICENSE.txt \
+    "$ROOTFS/usr/share/backgrounds/xyvora/LICENSE.txt"
+python3 /workspace/build/wallpapers/generate.py \
+    "$ROOTFS/usr/share/backgrounds/xyvora"
 
 chmod 0755 "$ROOTFS/etc/xdg/openbox/autostart"
 chmod 0755 "$ROOTFS/etc/local.d/c720-drivers.start"
+chmod 0755 "$ROOTFS/etc/acpi/lid-handler"
 chmod 0755 "$ROOTFS/usr/local/bin/c720-app-store"
+chmod 0755 "$ROOTFS/usr/local/bin/c720-wallpaper"
+chmod 0755 "$ROOTFS/usr/local/bin/c720-keyboard-map"
 chmod 0755 "$ROOTFS/usr/local/bin/c720-desktop-shell"
 chmod 0755 "$ROOTFS/usr/local/bin/c720-settings"
 chmod 0755 "$ROOTFS/usr/local/bin/c720-optimizer"
 chmod 0755 "$ROOTFS/usr/local/sbin/c720-optimizer-admin"
+chmod 0755 "$ROOTFS/usr/local/sbin/c720-power-action"
+chmod 0755 "$ROOTFS/usr/local/sbin/xyvora-installer"
+
+cat > "$ROOTFS/etc/conf.d/zram-init" <<'EOF'
+load_on_start=yes
+unload_on_stop=yes
+num_devices=1
+type0=swap
+flag0=
+size0=1024
+mlim0=
+algo0=zstd
+labl0=xyvora-zram
+EOF
 
 cat > "$ROOTFS/etc/conf.d/local" <<'EOF'
 # C720 hardware probe is started during Alpine local service activation.
 EOF
+
+curl -fsSL https://dl.flathub.org/repo/flathub.flatpakrepo \
+    -o "$ROOTFS/etc/flatpak/remotes.d/flathub.flatpakrepo"
 
 umount "$ROOTFS/proc" 2>/dev/null || true
 umount "$ROOTFS/dev" 2>/dev/null || true

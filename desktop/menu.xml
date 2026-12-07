@@ -2,7 +2,7 @@
 <openbox_menu xmlns="http://openbox.org/3.4/menu">
   <menu id="root-menu" label="Xyvora">
     <item label="Files"><action name="Execute"><execute>pcmanfm</execute></action></item>
-    <item label="Browser"><action name="Execute"><execute>badwolf</execute></action></item>
+    <item label="Browser"><action name="Execute"><execute>netsurf</execute></action></item>
     <item label="Notepad"><action name="Execute"><execute>mousepad</execute></action></item>
     <item label="Terminal"><action name="Execute"><execute>lxterminal</execute></action></item>
     <item label="Settings"><action name="Execute"><execute>c720-settings</execute></action></item>

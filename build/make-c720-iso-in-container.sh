@@ -62,27 +62,31 @@ fi
 cat > "$ISO_ROOT/boot/grub/grub.cfg" <<'EOF'
 set default=0
 set timeout=4
+terminal_output console
+set gfxpayload=text
 
 menuentry "Xyvora (live desktop)" {
     search --no-floppy --label XYVORA --set=root
-    linux /boot/vmlinuz-lts console=tty0
+    linux /boot/vmlinuz-lts console=tty0 mem_sleep_default=deep i915.modeset=1
     initrd /boot/initramfs-c720
 }
 
 menuentry "Xyvora (safe graphics)" {
     search --no-floppy --label XYVORA --set=root
-    linux /boot/vmlinuz-lts nomodeset console=tty0
+    linux /boot/vmlinuz-lts nomodeset console=tty0 mem_sleep_default=deep
     initrd /boot/initramfs-c720
 }
 
 menuentry "Xyvora (startup debug)" {
     search --no-floppy --label XYVORA --set=root
-    linux /boot/vmlinuz-lts xyvora.debug=1 console=tty0
+    linux /boot/vmlinuz-lts xyvora.debug=1 console=tty0 mem_sleep_default=deep i915.modeset=1
     initrd /boot/initramfs-c720
 }
 EOF
 
 if ! grep -q 'label XYVORA' "$ISO_ROOT/boot/grub/grub.cfg" ||
+    ! grep -q '^terminal_output console$' "$ISO_ROOT/boot/grub/grub.cfg" ||
+    ! grep -q '^set gfxpayload=text$' "$ISO_ROOT/boot/grub/grub.cfg" ||
     ! grep -q 'console=tty0' "$ISO_ROOT/boot/grub/grub.cfg" ||
     ! grep -q 'xyvora.debug=1' "$ISO_ROOT/boot/grub/grub.cfg" ||
     grep -q 'console=ttyS0' "$ISO_ROOT/boot/grub/grub.cfg"; then
