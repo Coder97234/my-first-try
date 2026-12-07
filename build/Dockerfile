@@ -1,4 +1,4 @@
-FROM alpine:3.23
+FROM alpine:3.25
 
 COPY packages-build.txt /tmp/packages-build.txt
 

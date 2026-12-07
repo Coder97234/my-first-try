@@ -11,7 +11,7 @@ machine:
   idle_ram_target_mib: 512
 
 build:
-  alpine_release: v3.23
+  alpine_release: v3.25
   rootfs_packages: build/packages-rootfs.txt
   builder_packages: build/packages-build.txt
   firmware_guide: docs/FIRMWARE.md
@@ -45,20 +45,20 @@ hardware:
     device: Realtek ALC283 (HDA Intel)
     modules:
       - snd_hda_intel
-      - snd_hda_codec_realtek
+      - snd_hda_codec_alc269
       - snd_hda_codec_hdmi
     server: PipeWire with WirePlumber and pipewire-pulse
-    volume_control: pavucontrol and wpctl
+    volume_control: c720-settings Sound tab and wpctl
     module_options: ui/modprobe/c720-alsa.conf
     module_parameters:
       - index=1
       - model=,alc283-chrome
   touchpad:
-    device: Cypress cyapa
+    device: Cypress APA (cyapatp)
     modules:
       - chromeos_laptop
       - i2c_designware_platform
-      - cyapa
+      - cyapatp
     configuration: ui/xorg/40-cyapa-touchpad.conf
     behavior:
       - tap-to-click

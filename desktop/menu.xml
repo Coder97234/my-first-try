@@ -7,7 +7,7 @@
     <item label="Terminal"><action name="Execute"><execute>lxterminal</execute></action></item>
     <item label="Settings"><action name="Execute"><execute>c720-settings</execute></action></item>
     <item label="Performance Optimizer"><action name="Execute"><execute>c720-optimizer</execute></action></item>
-    <item label="Volume Mixer"><action name="Execute"><execute>pavucontrol</execute></action></item>
+    <item label="Volume Mixer"><action name="Execute"><execute>c720-settings</execute></action></item>
     <item label="Bluetooth"><action name="Execute"><execute>blueman-manager</execute></action></item>
     <item label="App Store"><action name="Execute"><execute>c720-app-store</execute></action></item>
     <separator/>

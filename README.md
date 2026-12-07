@@ -7,7 +7,7 @@ can copy the system to internal storage.
 
 ## Distribution choice
 
-Alpine Linux 3.23 (musl, OpenRC) is used because its small base and repositories
+Alpine Linux 3.25 (musl, OpenRC) is used because its small base and repositories
 fit the strict 1 GB uncompressed-rootfs limit with the required desktop,
 network, audio, Flatpak, and Chromebook hardware support. The measured rootfs is
 966,799,360 bytes, and the estimated idle desktop is about 420 MiB of RAM.
@@ -21,7 +21,7 @@ network, audio, Flatpak, and Chromebook hardware support. The measured rootfs is
   Settings, Performance Optimizer, and the Xyvora App Store.
 - Wi-Fi through NetworkManager/iwd with a tray applet; Bluetooth through
   BlueZ/Blueman; audio through PipeWire; brightness and display controls.
-- Chromebook keyboard mapping, cyapa touchpad tapping and natural scrolling,
+- Chromebook keyboard mapping, Cypress touchpad tapping and natural scrolling,
   TLP battery saving, lid-close suspend, and zram swap.
 - Five original CC0 wallpapers and a wallpaper picker.
 - Normal and safe-graphics GRUB entries for BIOS/UEFI machines and virtual VGA.

@@ -24,14 +24,14 @@ The HDA controller is handled by `snd_hda_intel` and its codec modules.
 `/etc/modprobe.d/c720-alsa.conf` sets `index=1` so the analog output is the
 default sink instead of HDMI, and `model=,alc283-chrome` to enable the internal
 microphone on the C720's ALC283 codec. The user session starts PipeWire,
-WirePlumber, and the PulseAudio compatibility server; `pavucontrol` and
-`wpctl` control volume.
+WirePlumber, and the PulseAudio compatibility server; the Settings Sound tab,
+`wpctl`, and `alsamixer` control volume.
 
 ## Keyboard, touchpad, display, and suspend
 
 The keyboard setup maps Search/Caps Lock to Super and maps F1–F10 (keycodes
 67–76) to the C720 back, forward, refresh, fullscreen, app-drawer, brightness,
-and volume keys. The cyapa touchpad uses Xorg's libinput driver with
+and volume keys. The Cypress APA touchpad (`cyapatp`) uses Xorg's libinput driver with
 tap-to-click, natural scrolling, and disable-while-typing enabled. Libinput
 palm rejection is automatic when the device supplies the required contact data.
 
