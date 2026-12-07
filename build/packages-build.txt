@@ -10,6 +10,7 @@ grub
 grub-bios
 grub-efi
 kmod
+mkinitfs
 mtools
 openssl-dev
 perl

@@ -1,90 +1,438 @@
 #!/bin/busybox sh
+#
+# Xyvora live-boot init — runs as /init inside the mkinitfs initramfs.
+#
+#   1. Bring up /dev, /proc, /sys and the storage/filesystem modules needed to
+#      see a USB stick, optical drive, SD/eMMC, NVMe or virtio disk.
+#   2. Locate the Xyvora live medium by its volume label (ISO9660 PVD), waiting
+#      for slow USB devices instead of assuming fixed /dev/sd* names.
+#   3. Verify live/rootfs.squashfs exists, is readable and really is SquashFS,
+#      attach it to a read-only loop device and mount it.
+#   4. Layer a writable tmpfs overlay on top and switch_root into it.
+#
+# Any failure prints the exact image path, detected format, loop device and the
+# tail of the kernel log before dropping to a recovery shell, so the console
+# says why the boot stopped instead of only "Invalid argument".
+#
+# Kernel command line options:
+#   xyvora.debug=1          trace every command on the console
+#   xyvora.timeout=SECONDS  how long to wait for the medium (default 90)
+#   xyvora.medium=/dev/sdX  use this block device, skip detection
+#   xyvora.label=NAME       medium volume label (default XYVORA)
+#   xyvora.uuid=UUID        medium filesystem UUID, used with findfs
+#   xyvora.image=PATH       image inside the medium (default live/rootfs.squashfs)
+#   xyvora.overlay=SIZE     overlay tmpfs size (default 70%)
+#   xyvora.console=DEVICE   where these messages go (default /dev/console,
+#                           use /dev/ttyS0 for a serial console)
+#   xyvora.test=1           stop once the overlay is mounted (build verification)
+#
+# XYVORA_CMDLINE overrides /proc/cmdline and exists only so the build can run
+# this script without a real boot; it is empty on real hardware.
+
+set -u
 
 PATH=/sbin:/bin:/usr/sbin:/usr/bin
 export PATH
+
 BB=/bin/busybox
+CONSOLE=/dev/console
 
-mount() {
-    "$BB" mount "$@"
+LABEL=XYVORA
+IMAGE_REL=live/rootfs.squashfs
+MEDIA_TIMEOUT=90
+OVERLAY_SIZE=70%
+DEBUG=0
+TEST=0
+
+ISO_MNT=/run/xyvora-iso
+LOWER=/run/xyvora-lower
+UPPER=/run/xyvora-upper
+NEWROOT=/newroot
+
+MEDIUM=''
+IMAGE_PATH=''
+LOOPDEV=''
+
+CMDLINE=''
+if [ -r /proc/cmdline ]; then
+    CMDLINE=$(cat /proc/cmdline)
+fi
+if [ -n "${XYVORA_CMDLINE:-}" ]; then
+    CMDLINE=$XYVORA_CMDLINE
+fi
+
+log() {
+    echo "Xyvora live boot: $*" >"$CONSOLE"
 }
 
-umount() {
-    "$BB" umount "$@"
+warn() {
+    echo "Xyvora live boot: WARNING: $*" >"$CONSOLE"
 }
 
-mkdir() {
-    "$BB" mkdir "$@"
+err() {
+    echo "Xyvora live boot: ERROR: $*" >"$CONSOLE"
 }
 
-sleep() {
-    "$BB" sleep "$@"
+debug() {
+    if [ "$DEBUG" = 1 ]; then
+        echo "Xyvora live boot: debug: $*" >"$CONSOLE"
+    fi
+}
+
+# cmdline KEY — print the value of KEY=... from the kernel command line.
+cmdline() {
+    for arg in $CMDLINE; do
+        case "$arg" in
+            "$1"=*)
+                echo "${arg#*=}"
+                return 0
+                ;;
+        esac
+    done
+    return 1
+}
+
+uptime_seconds() {
+    read -r up _rest < /proc/uptime
+    echo "${up%%.*}"
+}
+
+# mdev is the initramfs hotplug helper; udevadm only exists on some builds.
+settle_devices() {
+    "$BB" mdev -s 2>/dev/null || true
+    if command -v udevadm >/dev/null 2>&1; then
+        udevadm settle --timeout=10 >/dev/null 2>&1 || true
+    fi
+}
+
+# device_ready DEVICE — true once the node exists and reports a real size.
+# USB sticks and card readers appear in /dev before the medium is readable.
+device_ready() {
+    [ -b "$1" ] || return 1
+    size=$("$BB" blockdev --getsz "$1" 2>/dev/null) || return 1
+    case "$size" in
+        ''|*[!0-9]*) return 1 ;;
+    esac
+    [ "$size" -gt 0 ]
+}
+
+image_magic() {
+    "$BB" dd if="$1" bs=4 count=1 2>/dev/null |
+        "$BB" od -An -tx1 |
+        "$BB" tr -d ' \n'
+}
+
+# Name the format actually found, so an EROFS image in a SquashFS boot path
+# (or a stray archive) is reported instead of a bare mount error.
+image_type() {
+    case "$(image_magic "$1")" in
+        68737173) echo squashfs ;;
+        e2e1f5e0) echo erofs ;;
+        fd377a58) echo xz-stream ;;
+        1f8b0800) echo gzip-stream ;;
+        28b52ffd) echo zstd-stream ;;
+        *) echo unknown ;;
+    esac
+}
+
+# medium_label DEVICE — ISO9660 primary volume descriptor volume identifier.
+medium_label() {
+    "$BB" dd if="$1" bs=2048 skip=16 count=1 2>/dev/null |
+        "$BB" dd bs=1 skip=40 count=32 2>/dev/null |
+        "$BB" tr -d '\000' |
+        "$BB" sed -e 's/[[:space:]]*$//'
+}
+
+# Whole disks and partitions from sysfs, USB/SATA/NVMe/eMMC first because
+# optical drives are the slowest to answer.
+list_candidates() {
+    for node in /sys/class/block/*; do
+        name=${node##*/}
+        case "$name" in
+            loop*|ram*|zram*|dm-*|md*|sr*|nbd*|fd*) continue ;;
+        esac
+        [ -b "/dev/$name" ] && echo "/dev/$name"
+    done
+    for node in /sys/class/block/sr*; do
+        name=${node##*/}
+        [ -b "/dev/$name" ] && echo "/dev/$name"
+    done
+}
+
+# Label/UUID lookup that needs no udev: busybox findfs reads the filesystem
+# label itself, and /dev/disk/by-label exists when udev did run.
+find_medium() {
+    explicit=$(cmdline xyvora.medium) || explicit=''
+    if [ -n "$explicit" ]; then
+        if [ -b "$explicit" ]; then
+            MEDIUM=$explicit
+            return 0
+        fi
+        err "xyvora.medium=$explicit is not a block device"
+    fi
+
+    if [ -e "/dev/disk/by-label/$LABEL" ]; then
+        MEDIUM=/dev/disk/by-label/$LABEL
+        return 0
+    fi
+
+    found=$("$BB" findfs "LABEL=$LABEL" 2>/dev/null) || found=''
+    if [ -n "$found" ]; then
+        MEDIUM=$found
+        return 0
+    fi
+
+    uuid=$(cmdline xyvora.uuid) || uuid=''
+    if [ -n "$uuid" ]; then
+        found=$("$BB" findfs "UUID=$uuid" 2>/dev/null) || found=''
+        if [ -n "$found" ]; then
+            MEDIUM=$found
+            return 0
+        fi
+    fi
+
+    return 1
+}
+
+# wait_for_medium — retry until the medium shows up, so a slow USB stick or a
+# spinning optical drive is not mistaken for a missing image.
+wait_for_medium() {
+    deadline=$(( $(uptime_seconds) + MEDIA_TIMEOUT ))
+    while :; do
+        settle_devices
+        if find_medium && device_ready "$MEDIUM"; then
+            return 0
+        fi
+        for dev in $(list_candidates); do
+            device_ready "$dev" || continue
+            label=$(medium_label "$dev")
+            debug "candidate $dev label '$label'"
+            if [ "$label" = "$LABEL" ]; then
+                MEDIUM=$dev
+                return 0
+            fi
+        done
+        if [ "$(uptime_seconds)" -ge "$deadline" ]; then
+            return 1
+        fi
+        sleep 1
+    done
+}
+
+mount_medium() {
+    mkdir -p "$ISO_MNT"
+    mount -t iso9660 -o ro "$MEDIUM" "$ISO_MNT" 2>/dev/null && return 0
+    mount -t udf -o ro "$MEDIUM" "$ISO_MNT" 2>/dev/null && return 0
+    mount -o ro "$MEDIUM" "$ISO_MNT" 2>/dev/null && return 0
+    return 1
+}
+
+# first_free_loop — losetup -f when the driver exposes loop-control, otherwise
+# the first loop node that is neither attached nor in use.
+first_free_loop() {
+    loop=$("$BB" losetup -f 2>/dev/null) || loop=''
+    if [ -n "$loop" ]; then
+        echo "$loop"
+        return 0
+    fi
+    for i in 0 1 2 3 4 5 6 7; do
+        if [ ! -e "/dev/loop$i" ]; then
+            "$BB" mknod "/dev/loop$i" b 7 "$i" 2>/dev/null || continue
+        fi
+        # The kernel only exposes backing_file for an attached loop device.
+        if [ -e "/sys/block/loop$i/loop/backing_file" ]; then
+            continue
+        fi
+        echo "/dev/loop$i"
+        return 0
+    done
+    return 1
+}
+
+# attach_and_mount — validate the image, then loop-mount it read-only.
+attach_and_mount() {
+    size=$(wc -c <"$IMAGE_PATH" 2>/dev/null) || size=0
+    if [ "$size" -lt 4096 ]; then
+        err "the live image is only $size bytes: $IMAGE_PATH"
+        return 1
+    fi
+
+    format=$(image_type "$IMAGE_PATH")
+    if [ "$format" != squashfs ]; then
+        err "$IMAGE_PATH is not a SquashFS image (detected: $format, magic $(image_magic "$IMAGE_PATH"))"
+        err "expected magic 68737173 ('hsqs'); rebuild the image instead of mixing EROFS/SquashFS"
+        return 1
+    fi
+
+    attempt=0
+    while [ "$attempt" -lt 3 ]; do
+        attempt=$((attempt + 1))
+        loop=$(first_free_loop) || loop=''
+        if [ -z "$loop" ]; then
+            warn "no free loop device (attempt $attempt)"
+            settle_devices
+            sleep 1
+            continue
+        fi
+        if ! "$BB" losetup -r "$loop" "$IMAGE_PATH" 2>/dev/null; then
+            warn "losetup -r $loop $IMAGE_PATH failed (attempt $attempt)"
+            sleep 1
+            continue
+        fi
+        LOOPDEV=$loop
+        break
+    done
+    if [ -z "$LOOPDEV" ]; then
+        err "could not attach $IMAGE_PATH to a loop device"
+        return 1
+    fi
+
+    bytes=$("$BB" blockdev --getsize64 "$LOOPDEV" 2>/dev/null) || bytes=''
+    log "attached $IMAGE_PATH ($format, $size bytes, loop size ${bytes:-unknown}) on $LOOPDEV"
+
+    if ! mount -t squashfs -o ro "$LOOPDEV" "$LOWER" 2>/dev/null; then
+        err "mounting $LOOPDEV ($IMAGE_PATH, $format) on $LOWER failed"
+        err "the image is truncated or corrupt, or this kernel cannot decompress it"
+        "$BB" losetup -d "$LOOPDEV" 2>/dev/null || true
+        LOOPDEV=''
+        return 1
+    fi
+    return 0
+}
+
+setup_overlay() {
+    mount -t tmpfs -o "mode=755,size=$OVERLAY_SIZE" tmpfs "$UPPER" ||
+        fail "could not create the writable overlay (tmpfs size=$OVERLAY_SIZE)"
+    mkdir -p "$UPPER/upper" "$UPPER/work" ||
+        fail "could not create the overlay upper/work directories"
+    mount -t overlay overlay -o \
+        "lowerdir=$LOWER,upperdir=$UPPER/upper,workdir=$UPPER/work" "$NEWROOT" ||
+        fail "could not assemble the overlay root (lowerdir=$LOWER upperdir=$UPPER/upper)"
+    if [ ! -x "$NEWROOT/sbin/init" ]; then
+        fail "the overlay root has no /sbin/init; the live image is incomplete"
+    fi
+    log "writable overlay ready at $NEWROOT (upperdir on tmpfs, size=$OVERLAY_SIZE)"
+}
+
+switch_root_now() {
+    mount --make-rprivate / 2>/dev/null || true
+    mkdir -p "$NEWROOT/dev" "$NEWROOT/proc" "$NEWROOT/sys" "$NEWROOT/run"
+    mount -o move /dev "$NEWROOT/dev" || fail "could not hand off /dev"
+    mount -o move /proc "$NEWROOT/proc" || fail "could not hand off /proc"
+    mount -o move /sys "$NEWROOT/sys" || fail "could not hand off /sys"
+    mount -o move /run "$NEWROOT/run" ||
+        fail "could not hand off /run (live session storage)"
+    log "starting the desktop system"
+    set +x
+    "$BB" switch_root "$NEWROOT" /sbin/init
+    fail "switch_root returned without starting /sbin/init"
+}
+
+# diagnose — the facts needed to tell a bad image from a bad kernel from a
+# bad USB copy, printed before the recovery shell starts.
+diagnose() {
+    err "live medium: ${MEDIUM:-<not found>}"
+    err "live image:  ${IMAGE_PATH:-<not found>}"
+    if [ -n "$IMAGE_PATH" ] && [ -e "$IMAGE_PATH" ]; then
+        err "image size:  $(wc -c <"$IMAGE_PATH" 2>/dev/null) bytes, format $(image_type "$IMAGE_PATH")"
+    fi
+    if [ -n "$MEDIUM" ]; then
+        err "ISO volume id on $MEDIUM: '$(medium_label "$MEDIUM")'"
+    fi
+    if [ -n "$LOOPDEV" ]; then
+        loop_bytes=$("$BB" blockdev --getsize64 "$LOOPDEV" 2>/dev/null) || loop_bytes=unknown
+        err "loop device: $LOOPDEV, $loop_bytes bytes"
+    fi
+    err "last kernel messages:"
+    "$BB" dmesg 2>/dev/null | "$BB" tail -n 25 |
+        "$BB" sed -e 's/^/Xyvora live boot:   /' >"$CONSOLE"
 }
 
 fail() {
-    echo "Xyvora live boot: ERROR: $*" >/dev/console
-    exec /bin/busybox sh
+    err "$*"
+    diagnose
+    if [ "$TEST" = 1 ]; then
+        err "test mode: not starting a recovery shell"
+        exit 1
+    fi
+    err "starting a recovery shell; run 'reboot -f' when finished"
+    # cttyhack gives the shell a controlling terminal, which is what avoids
+    # "can't access tty; job control turned off".
+    if "$BB" --list 2>/dev/null | "$BB" grep -qx cttyhack; then
+        exec "$BB" setsid "$BB" cttyhack /bin/sh
+    fi
+    exec /bin/sh
 }
 
-echo "Xyvora live boot: initializing devices" >/dev/console
+# ---------------------------------------------------------------------------
+
+console_device=$(cmdline xyvora.console) || console_device=''
+if [ -n "$console_device" ]; then
+    CONSOLE=$console_device
+fi
+
+log "initializing devices"
 mount -t devtmpfs devtmpfs /dev 2>/dev/null || true
 mount -t proc proc /proc 2>/dev/null || true
-if "$BB" grep -Fq 'xyvora.debug=1' /proc/cmdline; then
-    echo "Xyvora startup debug: command tracing enabled" >/dev/console
-    exec 2>/dev/console
+mount -t sysfs sysfs /sys 2>/dev/null || true
+mkdir -p /run
+mount -t tmpfs -o mode=755 tmpfs /run 2>/dev/null || true
+
+if [ "$(cmdline xyvora.debug || true)" = 1 ]; then
+    DEBUG=1
+    echo "Xyvora startup debug: command tracing enabled" >"$CONSOLE"
+    exec 2>"$CONSOLE"
     set -x
 fi
-mount -t sysfs sysfs /sys 2>/dev/null || true
-mount -t tmpfs -o mode=755 tmpfs /run 2>/dev/null || true
-"$BB" mdev -s 2>/dev/null || true
+if [ "$(cmdline xyvora.test || true)" = 1 ]; then
+    TEST=1
+fi
+if [ -n "$(cmdline xyvora.timeout || true)" ]; then
+    MEDIA_TIMEOUT=$(cmdline xyvora.timeout)
+fi
+if [ -n "$(cmdline xyvora.label || true)" ]; then
+    LABEL=$(cmdline xyvora.label)
+fi
+if [ -n "$(cmdline xyvora.overlay || true)" ]; then
+    OVERLAY_SIZE=$(cmdline xyvora.overlay)
+fi
+if [ -n "$(cmdline xyvora.image || true)" ]; then
+    IMAGE_REL=$(cmdline xyvora.image)
+fi
+IMAGE_REL=${IMAGE_REL#/}
 
-# Include common optical, USB, SATA, SD, NVMe, and virtual-machine storage.
-for module in ahci ata_piix sd_mod sr_mod cdrom isofs usb_storage \
-    xhci_pci ehci_pci virtio_pci virtio_blk virtio_mmio nvme \
-    mmc_block sdhci sdhci_pci loop squashfs overlay; do
-    /sbin/modprobe "$module" 2>/dev/null || true
+log "loading storage and filesystem modules"
+for module in loop overlay squashfs isofs sr_mod cdrom sd_mod usb_storage uas \
+    xhci_pci xhci_hcd ehci_pci ehci_hcd ahci ata_piix ata_generic \
+    virtio_pci virtio_blk virtio_mmio nvme mmc_block sdhci sdhci_pci; do
+    modprobe "$module" 2>/dev/null || true
 done
-"$BB" mdev -s 2>/dev/null || true
+settle_devices
 
-mkdir -p /run /run/xyvora-iso /run/xyvora-lower /run/xyvora-upper \
-    /run/xyvora-upper/upper /run/xyvora-upper/work /newroot
+mkdir -p "$ISO_MNT" "$LOWER" "$UPPER" "$NEWROOT"
 
-echo "Xyvora live boot: waiting for boot media" >/dev/console
-iso_found=
-attempt=0
-while [ "$attempt" -lt 45 ] && [ -z "$iso_found" ]; do
-    for device in /dev/sr* /dev/sd* /dev/vd* /dev/nvme*n* \
-        /dev/nvme*n*p* /dev/mmcblk* /dev/mmcblk*p*; do
-        [ -b "$device" ] || continue
-        if mount -t iso9660 -o ro "$device" /run/xyvora-iso 2>/dev/null; then
-            if [ -f /run/xyvora-iso/live/rootfs.squashfs ]; then
-                iso_found=yes
-                break
-            fi
-            umount /run/xyvora-iso
-        fi
-    done
-    [ -n "$iso_found" ] || sleep 1
-    attempt=$((attempt + 1))
-done
+log "waiting for the boot medium (label $LABEL, timeout ${MEDIA_TIMEOUT}s)"
+wait_for_medium ||
+    fail "could not find a medium labelled $LABEL after ${MEDIA_TIMEOUT}s"
+log "found boot medium $MEDIUM"
 
-[ -n "$iso_found" ] || fail "could not find the boot media after 45 seconds"
-echo "Xyvora live boot: mounting the system image" >/dev/console
+mount_medium || fail "could not mount the boot medium $MEDIUM"
+IMAGE_PATH="$ISO_MNT/$IMAGE_REL"
+if [ ! -e "$IMAGE_PATH" ]; then
+    fail "the live image is missing: $IMAGE_PATH (medium $MEDIUM)"
+fi
+if [ ! -r "$IMAGE_PATH" ]; then
+    fail "the live image is not readable: $IMAGE_PATH"
+fi
 
-mount -t squashfs -o loop,ro /run/xyvora-iso/live/rootfs.squashfs \
-    /run/xyvora-lower || fail "could not mount the compressed root filesystem"
-mount -t tmpfs -o mode=755,size=70% tmpfs /run/xyvora-upper ||
-    fail "could not create the writable live-session overlay"
-mkdir -p /run/xyvora-upper/upper /run/xyvora-upper/work
-mount -t overlay overlay -o \
-    lowerdir=/run/xyvora-lower,upperdir=/run/xyvora-upper/upper,workdir=/run/xyvora-upper/work \
-    /newroot || fail "could not create the writable root overlay"
+log "mounting the system image $IMAGE_PATH"
+attach_and_mount || fail "could not mount the compressed root filesystem"
 
-mkdir -p /newroot/dev /newroot/proc /newroot/sys /newroot/run
-mount -o move /dev /newroot/dev || fail "could not hand off /dev"
-mount -o move /proc /newroot/proc || fail "could not hand off /proc"
-mount -o move /sys /newroot/sys || fail "could not hand off /sys"
-mount -o move /run /newroot/run || fail "could not hand off live-session storage"
+setup_overlay
 
-echo "Xyvora live boot: starting the desktop system" >/dev/console
-set +x
-exec "$BB" switch_root /newroot /sbin/init
+if [ "$TEST" = 1 ]; then
+    log "test mode: overlay mounted at $NEWROOT from $IMAGE_PATH, not switching root"
+    exit 0
+fi
+
+switch_root_now

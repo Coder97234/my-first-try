@@ -1,0 +1,16 @@
+# Extra mkinitfs modules for the Xyvora live initramfs.
+#
+# Passed to mkinitfs with -P build/mkinitfs-features and listed in -F as "live".
+# Alpine's own "base" feature currently ships loop and overlayfs as well, but
+# the live boot cannot start without them, so they are pinned here: a future
+# mkinitfs change to "base" must not silently take the live image down with it.
+# build/validate-live-image.sh fails the build if any of these modules is
+# missing from the generated initramfs.
+kernel/fs/squashfs
+kernel/fs/overlayfs
+kernel/drivers/block/loop.ko*
+kernel/fs/isofs
+kernel/drivers/cdrom
+kernel/drivers/usb/storage
+kernel/drivers/scsi/sr_mod.ko*
+kernel/drivers/scsi/sd_mod.ko*
