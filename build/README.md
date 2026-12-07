@@ -340,7 +340,10 @@ build does not prove that the physical device works.
   KDE Plasma, Wayland session, encryption setup, or dual-boot installer.
 - The live session uses a temporary overlay. User files and Flatpak apps made
   during a live boot are lost at reboot; install to internal storage for
-  persistence.
+  persistence. The compressed live root omits extended attributes to avoid a
+  SquashFS xattr-index mount failure on the C720's hardware boot path. This also
+  omits the file capability on GStreamer's PTP helper, so PTP clock
+  synchronization may not work.
 - The MrChromebox and ChromeOS firmware procedures are external, board- and
   revision-dependent, and carry data-loss or device-recovery risks. Follow
   their current official instructions rather than a generic flash guide.
