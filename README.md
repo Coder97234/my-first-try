@@ -58,9 +58,15 @@ graphics do not initialize. **Xyvora (startup debug)** shows early boot
 commands.
 
 The rootfs validator enforces the strict 1,000,000,000-byte ceiling and checks
-the wallpaper and hardware requirements. Build, hardware setup, installation,
-resource budgets, and tests are documented in [build/README.md](build/README.md).
-Firmware flashing and boot steps are in [docs/FIRMWARE.md](docs/FIRMWARE.md).
+the wallpaper and hardware requirements. The ISO build then verifies the live
+SquashFS (magic, superblock, and the kernel's compressor/xattr support), the
+initramfs modules, and the finished ISO (volume label, BIOS and UEFI El Torito
+entries, hybrid GPT, and the SHA-256 of the image read back out of the ISO), so
+a truncated or mismatched image fails the build instead of the boot. Re-check an
+existing ISO with `make verify-iso`. Build, hardware setup, installation,
+resource budgets, the pre-flash checklist, and tests are documented in
+[build/README.md](build/README.md). Firmware flashing and boot steps are in
+[docs/FIRMWARE.md](docs/FIRMWARE.md).
 
 ## Directory tree
 

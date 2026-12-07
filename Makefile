@@ -1,7 +1,9 @@
 SHELL := /bin/sh
 ARCH ?= x86_64
 
-.PHONY: all rootfs iso validate native clean write-usb
+ISO ?= output/c720-os.iso
+
+.PHONY: all rootfs iso validate verify-iso native clean write-usb
 
 all: rootfs iso
 
@@ -13,6 +15,9 @@ iso:
 
 validate:
 	./build/validate-c720-rootfs.sh output/rootfs $(ARCH)
+
+verify-iso:
+	./build/verify-iso.sh $(ISO)
 
 native:
 	./build/build-native.sh $(ARCH)

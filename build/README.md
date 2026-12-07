@@ -39,13 +39,17 @@ procedure, not a byte-for-byte reproducible image.
 │   ├── build-c720-rootfs.sh     # assemble the installed root filesystem
 │   ├── build-native.sh          # build on an Alpine host without Docker
 │   ├── configure-live-rootfs.sh # user, autologin, services, Flatpak remote
-│   ├── live-init                # initramfs live-boot script
-│   ├── make-c720-iso-in-container.sh  # squashfs + GRUB hybrid ISO/raw image
+│   ├── live-init                # initramfs live-boot script (finds the medium)
+│   ├── make-c720-iso-in-container.sh  # squashfs + verified GRUB hybrid ISO/raw image
 │   ├── make-c720-iso.sh         # Docker wrapper for the ISO build
+│   ├── mkinitfs-features/
+│   │   └── live.modules         # loop/overlay/squashfs/USB modules pinned for live boot
 │   ├── packages-build.txt       # packages needed on the build host
 │   ├── packages-rootfs.txt      # packages installed into the rootfs
 │   ├── run-build.sh             # Docker wrapper for the rootfs build
 │   ├── validate-c720-rootfs.sh  # size, file, service, firmware, and config checks
+│   ├── validate-live-image.sh   # SquashFS, kernel config, and initramfs checks
+│   ├── verify-iso.sh            # label, El Torito, hybrid GPT, in-ISO checksums
 │   ├── wallpapers/
 │   │   ├── generate.py          # generates five CC0 PPM wallpapers
 │   │   └── LICENSE.txt          # CC0 1.0
@@ -134,6 +138,106 @@ with:
 
 Its files are `output/xyvora-x86.iso` and `output/xyvora-x86.img`. The Acer
 C720 itself requires the x86_64 image.
+
+### What the build verifies
+
+`make-c720-iso-in-container.sh` refuses to produce an ISO unless every hop is
+checked, because a live image that mounts with `Invalid argument` looks
+identical to a good one until the target machine boots it.
+
+| Check | Tool | Catches |
+|---|---|---|
+| Magic `hsqs` at offset 0 | `dd` + `od` | an image that is not SquashFS at all (for example an EROFS image in a SquashFS boot path) |
+| `Found a valid SQUASHFS` plus compression, block size and inode count | `unsquashfs -s` | a truncated or corrupt image |
+| Full metadata walk | `unsquashfs -ll` | damage in the inode and directory tables |
+| Image written by this build, `-noappend`, old file removed first | `stat` | a stale image appended to a previous build |
+| Compressor and xattr table supported by the shipped kernel | `/boot/config-<ver>` | `EINVAL` from a missing `CONFIG_SQUASHFS_XZ`/`_ZSTD`/`_XATTR` |
+| loop, overlay, squashfs, ISO9660 and USB/SATA/eMMC/NVMe modules in the initramfs | `cpio -t` | an initramfs that cannot reach or mount the medium |
+| `/init` is `build/live-init` | `cpio` | `mkinitfs -i` silently not applied |
+| SHA-256 before and after the copy into the ISO staging tree | `sha256sum` | a truncated copy |
+| Volume label, BIOS and UEFI El Torito entries, protective MBR and GPT | `verify-iso.sh` (xorriso) | an ISO that boots on BIOS but not on UEFI |
+| SHA-256 of `live/rootfs.squashfs` read back out of the finished ISO | `verify-iso.sh` (xorriso + `unsquashfs`) | corruption introduced while mastering the ISO |
+
+`make verify-iso` re-runs the ISO checks on an existing file, so the same
+verification can be repeated before flashing a stick built earlier.
+
+### Live boot and the `loop0 ... Invalid argument` failure
+
+`mount: mounting /dev/loop0 on /run/xyvora-lower failed: Invalid argument`
+means the kernel read the loop device but rejected the SquashFS superblock. It
+is not a missing module (that prints `No such device`) and, with this kernel,
+not a missing decompressor:
+
+- Alpine's `linux-lts` 7.3.7 ships `CONFIG_SQUASHFS=m`, `CONFIG_SQUASHFS_XZ=y`,
+  `CONFIG_SQUASHFS_ZSTD=y`, `CONFIG_XZ_DEC=y` and `CONFIG_SQUASHFS_XATTR=y`, and
+  mkinitfs's `base` feature already carries `loop.ko` and `overlay.ko`.
+- A truncated image and an image with a broken magic each produce exactly that
+  message when loop-mounted, so the failure is about the bytes on the medium,
+  not about the kernel.
+
+The old pipeline could not tell those cases apart: the `mksquashfs` output was
+checked with `[ -s file ]` only, nothing verified the copy into the ISO, and
+the live script hard-coded `/dev/sd*` and reported one line on failure. The
+pipeline now validates the image at every hop (table above), and the initramfs
+script prints the image path, size, detected format, loop device and the last
+`dmesg` lines before it drops to the recovery shell.
+
+### The live-boot script
+
+`build/live-init` is installed as `/init` in the live initramfs. It
+
+1. mounts `devtmpfs`, `proc`, `sysfs` and a tmpfs on `/run`, then loads the
+   loop, overlay, squashfs, ISO9660 and USB/SATA/eMMC/NVMe modules;
+2. waits up to 90 s for a block device carrying the `XYVORA` ISO9660 volume
+   label (`/dev/disk/by-label`, `findfs`, the volume identifier in sector 16,
+   and a mount-and-look probe), running `mdev -s`/`udevadm settle` between
+   attempts so slow USB sticks and card readers are not missed;
+3. checks that `live/rootfs.squashfs` exists, is readable and starts with the
+   SquashFS magic, attaches it read-only with `losetup`, logs its path, format
+   and loop size, and mounts it;
+4. mounts a tmpfs overlay (`upper`/`work`), verifies `/sbin/init` is visible
+   through it, makes `/` private, hands `/dev`, `/proc`, `/sys` and `/run` to
+   the new root, and `switch_root`s into it.
+
+On failure it prints the diagnostic block and starts a recovery shell with a
+controlling terminal (`cttyhack`), which is what removes
+`can't access tty; job control turned off`.
+
+Kernel command line options:
+
+| Option | Meaning |
+|---|---|
+| `xyvora.debug=1` | trace every command on the console |
+| `xyvora.timeout=SECONDS` | medium wait, default 90 |
+| `xyvora.medium=/dev/sdX` | use this device, skip detection |
+| `xyvora.label=NAME` | medium label, default `XYVORA` |
+| `xyvora.uuid=UUID` | medium UUID for `findfs` |
+| `xyvora.image=PATH` | image inside the medium, default `live/rootfs.squashfs` |
+| `xyvora.overlay=SIZE` | overlay tmpfs size, default `70%` |
+| `xyvora.console=DEVICE` | where live-boot messages go, default `/dev/console` (use `/dev/ttyS0` for serial) |
+| `xyvora.test=1` | stop once the overlay is mounted (build verification) |
+
+### Checklist before flashing
+
+1. `make iso` ended with `PASS: ... is a valid hybrid Xyvora image`; the build
+   now stops at the first failed check instead of writing a broken ISO.
+2. `make verify-iso` prints PASS for the volume label, the BIOS and UEFI El
+   Torito entries, the MBR/GPT hybrid layout, and the in-ISO SquashFS checksum.
+3. `sha256sum -c output/c720-os.iso.sha256` matches the file you are about to
+   write.
+4. `lsblk -o NAME,SIZE,MODEL,TRAN,MOUNTPOINTS` identifies the whole USB device
+   (for example `/dev/sdb`, not `/dev/sdb1`).
+5. Write with `dd ... conv=fsync`, run `sync`, then compare the first
+   ISO-sized bytes of the stick with the ISO:
+   `cmp -n "$(stat -c %s output/c720-os.iso)" output/c720-os.iso /dev/sdX`.
+6. Boot it in **UEFI** and in **legacy BIOS**; choose **Xyvora (startup
+   debug)** if either stops before the desktop, which traces the live-boot
+   steps on the console.
+
+Two messages in the log are harmless: `Alternate GPT is invalid, using primary
+GPT` (the backup GPT is at the end of the ISO, not at the end of a larger USB
+stick, so the kernel falls back to the primary GPT) and
+`string descriptor 0 read error: -22` (a USB stick descriptor quirk).
 
 ## Install to the C720's internal storage
 
@@ -331,19 +435,23 @@ build does not prove that the physical device works.
 - The image's GRUB configuration uses text output to address the reported
   video-mode error, but the fix has not been tested on the user's physical
   Acer C720.
-- ISO generation/boot, internal-disk installation, Wi-Fi/Bluetooth, audio,
-  suspend/resume, and the 512 MiB idle-RAM target still require hardware or
-  end-to-end testing.
+- ISO generation is verified automatically (SquashFS superblock, kernel
+  support, initramfs modules, staged and in-ISO checksums, El Torito BIOS/UEFI
+  entries, hybrid GPT), and the live-boot mount path was exercised with a
+  loop-mounted image. Booting the physical C720, internal-disk installation,
+  Wi-Fi/Bluetooth, audio, suspend/resume, and the 512 MiB idle-RAM target still
+  require hardware testing.
 - The rootfs is close to its size cap; Alpine repository updates can change
   its size because exact package revisions are not locked.
 - NetSurf does not support every modern web application. There is no GNOME,
   KDE Plasma, Wayland session, encryption setup, or dual-boot installer.
 - The live session uses a temporary overlay. User files and Flatpak apps made
   during a live boot are lost at reboot; install to internal storage for
-  persistence. The compressed live root omits extended attributes to avoid a
-  SquashFS xattr-index mount failure on the C720's hardware boot path. This also
-  omits the file capability on GStreamer's PTP helper, so PTP clock
-  synchronization may not work.
+  persistence. The live SquashFS keeps extended attributes, and therefore file
+  capabilities such as the GStreamer PTP helper's, whenever the kernel in the
+  image reports `CONFIG_SQUASHFS_XATTR=y`; the build checks that and falls back
+  to `-no-xattrs` only when the kernel cannot read an xattr index.
+  `XYVORA_SQUASHFS_NOXATTRS=1` forces the fallback.
 - The MrChromebox and ChromeOS firmware procedures are external, board- and
   revision-dependent, and carry data-loss or device-recovery risks. Follow
   their current official instructions rather than a generic flash guide.
