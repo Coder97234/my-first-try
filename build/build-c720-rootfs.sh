@@ -30,8 +30,8 @@ mkdir -p "$ROOTFS/etc/apk/keys"
 cp -a /etc/apk/keys/. "$ROOTFS/etc/apk/keys/"
 
 cat > "$ROOTFS/etc/apk/repositories" <<'EOF'
-https://dl-cdn.alpinelinux.org/alpine/v3.23/main
-https://dl-cdn.alpinelinux.org/alpine/v3.23/community
+https://dl-cdn.alpinelinux.org/alpine/v3.25/main
+https://dl-cdn.alpinelinux.org/alpine/v3.25/community
 EOF
 
 set --
@@ -81,12 +81,13 @@ printf '%s\n' 'xyvora' > "$ROOTFS/etc/hostname"
 cat > "$ROOTFS/etc/modules" <<'EOF'
 chromeos_laptop
 i2c_designware_platform
-cyapa
+cyapatp
 ath9k
 ath3k
 btusb
 i915
 snd_hda_intel
+snd_hda_codec_alc269
 EOF
 
 cp "$REPO_ROOT/desktop/autostart" "$ROOTFS/etc/xdg/openbox/autostart"

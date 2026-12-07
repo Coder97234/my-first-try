@@ -15,7 +15,6 @@ pipewire-pulse
 pipewire-alsa
 pulseaudio-utils
 wireplumber
-pavucontrol
 brightnessctl
 openbox
 xorg-server
@@ -29,9 +28,6 @@ setxkbmap
 xrandr
 xf86-input-libinput
 pcmanfm
-gvfs
-gvfs-mtp
-gvfs-smb
 udisks2
 lxterminal
 mousepad

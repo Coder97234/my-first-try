@@ -7,7 +7,7 @@ directory; hardware configuration and the installer are copied into the image.
 
 ## Distribution choice
 
-1. Alpine Linux 3.23 uses musl and OpenRC and has a small base system.
+1. Alpine Linux 3.25 uses musl and OpenRC and has a small base system.
 2. Its x86_64 repositories provide the kernel, desktop, network, audio, and
    Chromebook hardware packages used here.
 3. The measured uncompressed installed root filesystem is 966,799,360 bytes,
@@ -20,7 +20,7 @@ Flathub apps run from their own self-contained glibc runtimes, so the musl host
 does not block them.
 
 The package lists are in `packages-rootfs.txt` and `packages-build.txt`.
-Every package name was checked against the Alpine v3.23 main and community
+Every package name was checked against the Alpine v3.25 main and community
 repositories (including subpackages such as `linux-firmware-ar3k`,
 `networkmanager-openrc`, `grub-bios`, and `xorriso`). The complete rootfs
 package install succeeded. Repository package revisions are not individually
@@ -34,7 +34,7 @@ procedure, not a byte-for-byte reproducible image.
 ├── Makefile                     # build/validate/clean/write-usb convenience targets
 ├── README.md                    # project overview
 ├── build/
-│   ├── Dockerfile               # Alpine 3.23 build container
+│   ├── Dockerfile               # Alpine 3.25 build container
 │   ├── README.md                # this file
 │   ├── build-c720-rootfs.sh     # assemble the installed root filesystem
 │   ├── build-native.sh          # build on an Alpine host without Docker
@@ -198,8 +198,8 @@ firmware instead. Do not use instructions for a different Chromebook board.
 - **Bluetooth:** BlueZ and Blueman use `ath3k`/`btusb`. Firmware files
   `ath3k-1.fw.zst` and `ar3k/*.dfu.zst` come from the selected Alpine firmware
   packages; the kernel supports Zstandard-compressed firmware loading.
-- **Audio:** PipeWire, WirePlumber, the PulseAudio compatibility service, and
-  `pavucontrol` provide audio and volume control.
+- **Audio:** PipeWire, WirePlumber, and the PulseAudio compatibility service
+  provide audio; the Settings Sound tab and `wpctl` control volume.
   `/etc/modprobe.d/c720-alsa.conf` sets `index=1 model=,alc283-chrome` so the
   analog output is default and the internal microphone works.
 - **Keyboard:** Search/Caps Lock maps to Super; the top row maps back, forward,
@@ -309,8 +309,9 @@ build does not prove that the physical device works.
   NetworkManager or the tray applet.
 - [ ] Pair a Bluetooth device in Blueman; confirm the adapter is powered and
   firmware loads (`dmesg | grep -iE 'ath3k|bluetooth|firmware'`).
-- [ ] Play audio and adjust volume with the taskbar/pavucontrol; inspect
-  `wpctl status`. Check the internal microphone input source.
+- [ ] Play audio and adjust volume with the Settings Sound tab or the taskbar
+  volume button; inspect `wpctl status`. Check the internal microphone input
+  source.
 - [ ] Test Search/Super, brightness, volume, back/forward, and refresh keys.
 - [ ] Test tap-to-click, two-finger/natural scrolling, and typing suppression.
 - [ ] Close the lid, wait, reopen, and check display, Wi-Fi, touchpad, and audio
@@ -325,7 +326,7 @@ build does not prove that the physical device works.
 ## Known limitations and verification status
 
 - The rootfs package installation and validator passed at 966,799,360 bytes;
-  package names were checked against Alpine v3.23 indexes. The generated
+  package names were checked against Alpine v3.25 indexes. The generated
   wallpapers total 3,456,075 bytes.
 - The image's GRUB configuration uses text output to address the reported
   video-mode error, but the fix has not been tested on the user's physical

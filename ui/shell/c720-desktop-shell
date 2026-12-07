@@ -399,7 +399,7 @@ class Taskbar(Gtk.Window):
 
         bar.pack_end(self.clock_label(), False, False, 8)
         bar.pack_end(self.status_button("Volume", "audio-volume-high",
-                                         "pavucontrol"), False, False, 0)
+                                         "c720-settings"), False, False, 0)
         bar.pack_end(self.status_button("Bluetooth", "bluetooth-active",
                                          "blueman-manager"), False, False, 0)
         bar.pack_end(self.status_button("Wi-Fi and network", "network-wireless",

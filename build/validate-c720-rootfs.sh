@@ -119,6 +119,7 @@ required_files="
 /etc/xdg/openbox/menu.xml
 /etc/local.d/c720-drivers.start
 /etc/NetworkManager/conf.d/10-xyvora-iwd.conf
+/etc/network/interfaces
 /etc/hostname
 /boot/initramfs-lts
 /home/c720/.profile
@@ -131,6 +132,29 @@ for file in $required_files; do
         exit 3
     fi
 done
+
+# /etc/modules must only name drivers the installed kernel really ships.
+# Kernel upgrades rename modules (for example cyapa -> cyapatp in Linux 7.3),
+# and a stale name silently leaves the touchpad or audio hardware unbound.
+KERNEL_VERSION=
+for module_dir in "$ROOTFS"/lib/modules/*; do
+    [ -d "$module_dir" ] && KERNEL_VERSION=${module_dir##*/}
+done
+if [ -z "$KERNEL_VERSION" ]; then
+    echo "ERROR: no kernel modules directory found in the rootfs" >&2
+    exit 13
+fi
+ROOTFS_ABS=$(CDPATH= cd -- "$ROOTFS" && pwd)
+while IFS= read -r module; do
+    case "$module" in
+        ''|'#'*) continue ;;
+    esac
+    if ! modprobe -n -d "$ROOTFS_ABS" -S "$KERNEL_VERSION" "$module" \
+        >/dev/null 2>&1; then
+        echo "ERROR: /etc/modules names a module the rootfs kernel does not provide: $module" >&2
+        exit 13
+    fi
+done < "$ROOTFS/etc/modules"
 
 if ! grep -Fq 'tty1::respawn:/sbin/agetty --autologin c720' "$ROOTFS/etc/inittab"; then
     echo "ERROR: tty1 is not configured for automatic Xyvora desktop login" >&2
@@ -156,6 +180,25 @@ done
 for service in dbus iwd networkmanager bluetooth zram-init acpid tlp local; do
     if [ ! -L "$ROOTFS/etc/runlevels/default/$service" ]; then
         echo "ERROR: OpenRC service is not enabled: $service" >&2
+        exit 6
+    fi
+done
+for service in devfs dmesg mdev hwdrivers; do
+    if [ ! -L "$ROOTFS/etc/runlevels/sysinit/$service" ]; then
+        echo "ERROR: base OpenRC service is not enabled in sysinit: $service" >&2
+        exit 6
+    fi
+done
+for service in hwclock modules sysctl hostname bootmisc syslog networking \
+    swap seedrng; do
+    if [ ! -L "$ROOTFS/etc/runlevels/boot/$service" ]; then
+        echo "ERROR: base OpenRC service is not enabled in boot: $service" >&2
+        exit 6
+    fi
+done
+for service in mount-ro killprocs savecache; do
+    if [ ! -L "$ROOTFS/etc/runlevels/shutdown/$service" ]; then
+        echo "ERROR: base OpenRC service is not enabled in shutdown: $service" >&2
         exit 6
     fi
 done

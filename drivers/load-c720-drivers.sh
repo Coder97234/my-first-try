@@ -28,7 +28,7 @@ for module in \
     chromeos_laptop \
     i2c_designware_core \
     i2c_designware_platform \
-    cyapa \
+    cyapatp \
     ath9k \
     ath9k_common \
     ath9k_hw \
@@ -36,14 +36,13 @@ for module in \
     btusb \
     i915 \
     snd_hda_intel \
-    snd_hda_codec_realtek \
+    snd_hda_codec_alc269 \
     snd_hda_codec_hdmi \
     ahci \
     sd_mod \
     xhci_pci \
     ehci_pci \
-    usb_storage \
-    binder_linux
+    usb_storage
 do
     probe_module "$module"
 done

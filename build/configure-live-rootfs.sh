@@ -98,6 +98,35 @@ printf '%s\n' \
     >> "$inittab"
 printf '%s\n' 'xyvora' > "$ROOTFS/etc/hostname"
 
+# The rootfs is assembled with apk rather than setup-alpine, so the
+# sysinit/boot/shutdown runlevels arrive empty. Enable the same base service
+# set the Alpine ISO uses; without it the installed system boots without
+# device hotplug, module loading, hostname, loopback, or boot cleanup.
+mkdir -p "$ROOTFS/etc/network"
+cat > "$ROOTFS/etc/network/interfaces" <<'EOF'
+auto lo
+iface lo inet loopback
+EOF
+mkdir -p "$ROOTFS/etc/runlevels/sysinit" \
+    "$ROOTFS/etc/runlevels/boot" \
+    "$ROOTFS/etc/runlevels/shutdown"
+for service in devfs dmesg mdev hwdrivers; do
+    if [ -x "$ROOTFS/etc/init.d/$service" ]; then
+        ln -sf "/etc/init.d/$service" "$ROOTFS/etc/runlevels/sysinit/$service"
+    fi
+done
+for service in hwclock modules sysctl hostname bootmisc syslog networking \
+    swap seedrng; do
+    if [ -x "$ROOTFS/etc/init.d/$service" ]; then
+        ln -sf "/etc/init.d/$service" "$ROOTFS/etc/runlevels/boot/$service"
+    fi
+done
+for service in mount-ro killprocs savecache; do
+    if [ -x "$ROOTFS/etc/init.d/$service" ]; then
+        ln -sf "/etc/init.d/$service" "$ROOTFS/etc/runlevels/shutdown/$service"
+    fi
+done
+
 for service in dbus iwd networkmanager bluetooth zram-init acpid tlp local; do
     if [ -x "$ROOTFS/etc/init.d/$service" ]; then
         ln -sf "/etc/init.d/$service" "$ROOTFS/etc/runlevels/default/$service"
