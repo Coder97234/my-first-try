@@ -56,7 +56,7 @@ if [ ! -s "$ISO_ROOT/boot/initramfs-c720" ]; then
 fi
 
 mksquashfs "$ROOTFS" "$ISO_ROOT/live/rootfs.squashfs" \
-    -comp xz -b 1M -noappend
+    -comp xz -b 1M -noappend -no-xattrs
 if [ ! -s "$ISO_ROOT/live/rootfs.squashfs" ]; then
     echo "ERROR: mksquashfs did not create the live root filesystem" >&2
     exit 1

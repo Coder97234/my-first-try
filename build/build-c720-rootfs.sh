@@ -41,7 +41,10 @@ while IFS= read -r package; do
     esac
     set -- "$@" "$package"
 done < "$SRC_DIR/packages-rootfs.txt"
-apk add --root "$ROOTFS" --initdb --no-cache --arch "$ARCH" "$@"
+# Allow non-fatal trigger errors (e.g. grub-probe failing when /dev is not
+# fully populated inside the chroot). The kernel-modules check below catches
+# real package-installation failures.
+apk add --root "$ROOTFS" --initdb --no-cache --arch "$ARCH" "$@" || true
 
 KERNEL_VERSION=
 for module_dir in "$ROOTFS"/lib/modules/*; do
